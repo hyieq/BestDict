@@ -4,7 +4,7 @@
   <p><strong>专注本地AI查词翻译<br/>纯净、无广告、无订阅</strong></p>
   <p>A quiet, offline-first desktop dictionary & translator.</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.4.26-0067b8" alt="Version 0.4.26" />
+    <img src="https://img.shields.io/badge/version-0.4.27-0067b8" alt="Version 0.4.27" />
     <img src="https://img.shields.io/badge/platform-Windows_·_macOS-0078d4" alt="Windows and macOS" />
     <img src="https://img.shields.io/badge/Electron-React_·_TypeScript-47848f" alt="Electron, React and TypeScript" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/code_license-MIT-3d8558" alt="Code license: MIT" /></a>
@@ -20,6 +20,7 @@ BestDict 是一款 Windows x64 / macOS 离线词典与翻译软件。Windows 按
 ## 功能
 
 - **离线查词**：内置约 77 万 ECDICT 英汉词条，支持联想、音标、词形变化与中文反查。
+- **随机推荐**：每次打开或唤起窗口，首页推荐两个英文词和一个中文短语，点击即可探索释义。
 - **句子翻译**：基础中英翻译与混元 AI 多语言翻译二选一，可同时下载，在主界面切换当前方案，译文统一展示。
 - **风格与润色**：基本、专业、口语化、简短四种预设，可编辑提示词和新增风格；译文支持自定义润色与刷新。
 - **扩展词库**：按需安装西班牙语、日语、韩语、法语的中文释义词库，支持自动匹配已安装词库。

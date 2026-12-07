@@ -1,5 +1,20 @@
 # Testing
 
+## 首页兴趣推荐
+
+`npm run test:desktop` 使用隔离客户端验证首页始终为两个不同英文词和一个中文短语，
+推荐均能离线查询、点击直接查询、清空输入不换组，以及托盘打开和恢复窗口换组且保留已有查询。
+词池为本地内容，不下载数据、不启动翻译模型；相邻两次打开避开上一轮的三个推荐。
+
+## 主界面下拉菜单
+
+`npm run test:ai-menu` 验证词库、句子翻译方案与翻译风格的应用内菜单。
+通过真实坐标点击箭头与按钮空白处，检查选中标记、键盘切换与设置落盘，
+以及 Esc / Tab / 点击外部关闭；覆盖中英文、深浅主题、150% DPI、小窗口和 150% 页面缩放。
+截图位于 `test-results/*-menu-*.png`，不替代真实模型输出的 README 预览。
+`npm run test:translation-ui` 与 `npm run test:speech` 通过真实菜单操作验证方案切换和发音回归，
+`node scripts/auto-dictionary-smoke.mjs` 使用已有验证词库检查切换词库与查询同步。
+
 ## 翻译语言与快捷键录制
 
 `node --test tests/ai-options.test.cjs tests/shortcuts.test.cjs` 验证明显输出语种错误的

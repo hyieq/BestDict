@@ -41,6 +41,30 @@ try {
   const input = page.getByRole('textbox', { name: '输入单词或句子' });
   assert.equal(await input.evaluate(element => element === document.activeElement), true);
   await page.screenshot({ path: path.join(captures, 'welcome.png') });
+  const recommendations = page.getByTestId('home-recommendations').getByRole('button');
+  async function readRecommendations() {
+    const values = (await recommendations.allTextContents()).map(value => value.trim());
+    assert.equal(values.length, 3);
+    assert.match(values[0], /^[a-z]+$/);
+    assert.match(values[1], /^[a-z]+$/);
+    assert.notEqual(values[0], values[1]);
+    assert.match(values[2], /^[\u4e00-\u9fff]{4}$/);
+    return values;
+  }
+  const firstRecommendations = await readRecommendations();
+  for (const value of firstRecommendations) {
+    assert.ok((await page.evaluate(value => window.bestdict.lookup(value), value)).entries.length > 0, 'Recommendation has an offline result: ' + value);
+  }
+  await recommendations.nth(0).click();
+  await page.getByTestId('entry-word').filter({ hasText: firstRecommendations[0] }).waitFor();
+  await input.fill('');
+  await recommendations.first().waitFor();
+  assert.deepEqual(await readRecommendations(), firstRecommendations, 'Clearing a query does not reshuffle the current window.');
+  await recommendations.nth(2).click();
+  await page.getByTestId('entry-word').waitFor();
+  await input.fill('');
+  await recommendations.first().waitFor();
+  assert.deepEqual(await readRecommendations(), firstRecommendations);
   await input.fill('serendipity');
   await page.getByTestId('entry-word').filter({ hasText: 'serendipity' }).waitFor();
   assert.ok((await page.locator('.definition-list').innerText()).includes('发现'));
@@ -55,6 +79,12 @@ try {
   await page.getByTestId('entry-word').filter({ hasText: 'apple' }).waitFor();
   await input.fill('苹果');
   await page.getByRole('option').filter({ hasText: 'apple' }).first().waitFor();
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), '苹果', 'Enter must not replace a Chinese query with an English candidate.');
+  assert.ok((await page.locator('.candidate.chosen').innerText()).includes('apple'), 'Enter keeps the entry selected without rewriting the input.');
+  await page.getByRole('option').filter({ hasText: 'apple' }).first().click();
+  assert.equal(await input.inputValue(), '苹果', 'Clicking a candidate keeps the typed query.');
+  assert.equal(await input.evaluate(element => element === document.activeElement), true, 'Clicking a candidate returns focus to the input for arrow keys.');
   await input.fill('in fact');
   await page.getByTestId('entry-word').filter({ hasText: 'in fact' }).waitFor();
   await page.getByRole('button', { name: '句子翻译', exact: true }).click();
@@ -140,6 +170,7 @@ try {
   assert.ok(exampleBounds.y + exampleBounds.height <= compactBounds.y + compactBounds.height, 'Compact welcome actions must fit within the result panel.');
   const registered = await desktop.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Control+Alt+Shift+F11'));
   assert.equal(registered, true);
+  const beforeReopen = await readRecommendations();
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
@@ -149,6 +180,8 @@ try {
   await page.waitForTimeout(200);
   assert.equal(await input.evaluate(element => element === document.activeElement), true);
   assert.equal(await input.evaluate(element => element.selectionStart === 0 && element.selectionEnd === element.value.length), true);
+  const afterReopen = await readRecommendations();
+  assert.ok(afterReopen.every(value => !beforeReopen.includes(value)), 'Opening from the tray replaces all three suggestions.');
   await page.getByRole('button', { name: '最小化', exact: true }).click();
   await page.waitForTimeout(200);
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
@@ -159,6 +192,14 @@ try {
   });
   await page.waitForTimeout(200);
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), true);
+  const afterRestore = await readRecommendations();
+  assert.ok(afterRestore.every(value => !afterReopen.includes(value)), 'Restoring again refreshes suggestions.');
+  await input.fill('serendipity');
+  await page.getByTestId('entry-word').filter({ hasText: 'serendipity' }).waitFor();
+  await page.keyboard.press('Escape');
+  await desktop.evaluate(() => globalThis.__bestdictNative.getTray().emit('click'));
+  await page.waitForFunction(() => document.visibilityState === 'visible');
+  assert.equal(await input.inputValue(), 'serendipity', 'Opening the window preserves the current query.');
   await desktop.evaluate(({ app }) => {
     const native = globalThis.__bestdictNative;
     native.getTrayMenu().items.find(item => item.label === '设置').click();

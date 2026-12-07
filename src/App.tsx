@@ -1,4 +1,6 @@
 import AIStylePicker from './AIStylePicker';
+import ChoiceMenu from './ChoiceMenu';
+import { pickRecommendations } from './recommendations';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeftRight, ArrowRight, ArrowUpRight, BookOpen, Check, ChevronDown, Copy, Github, Globe2, Keyboard, LoaderCircle, Minus, Search, Settings2, Sparkles, X } from 'lucide-react';
 import SettingsDialog from './SettingsDialog';
@@ -16,7 +18,6 @@ const api = window.bestdict;
 const emptyLookup: LookupResult = { entries: [], exact: false, corrected: false };
 const tagNames: Record<string, string> = { cet4: 'CET-4', cet6: 'CET-6', ielts: 'IELTS', toefl: 'TOEFL', gre: 'GRE', gk: '高考', zk: '中考' };
 const exchangeNames: Record<string, string> = { p: '过去式', d: '过去分词', i: '现在分词', '3': '第三人称', s: '复数', r: '比较级', t: '最高级', '0': '原形' };
-const languageExamples: Record<string, string[]> = { es: ['hola', 'gracias', 'mañana'], ja: ['猫', 'ありがとう', '世界'], ko: ['사랑', '안녕하세요', '세계'], fr: ['bonjour', 'merci', 'liberté'] };
 function errorText(error: unknown) {
   return (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': Error: /, '');
 }
@@ -25,6 +26,7 @@ export default function App() {
   const [windowMode, setWindowMode] = useState({ mini: false, pinned: false });
   const mini = windowMode.mini;
   const [query, setQuery] = useState('');
+  const [recommendations, setRecommendations] = useState(pickRecommendations);
   const [mode, setMode] = useState<Mode>('auto');
   const [forcedQuery, setForcedQuery] = useState<string | null>(null);
   const [direction, setDirection] = useState<Direction>('auto');
@@ -60,9 +62,7 @@ export default function App() {
   const prettyShortcut = (value: string) => formatShortcut(value, settings?.platform || 'win32');
   const speech = useSpeech();
   useEffect(() => { speech.stop(); }, [query, selected, translation, busy, mode, direction, settingsOpen, settings?.dictionaryId, speech.stop]);
-  const activeDictionary = catalog?.dictionaries.find(item => item.id === settings?.dictionaryId);
   const resultDictionary = catalog?.dictionaries.find(item => item.id === (currentEntry?.dictionaryId || lookup.dictionaryId || settings?.dictionaryId));
-  const multilingualDictionary = !!settings?.dictionaryId && settings.dictionaryId !== 'ecdict';
   const sentenceEnabled = !!settings && settings.translationEngine !== 'none';
   const engineName = useHy ? '混元 AI' : '基础翻译';
   const t = createTranslator(settings?.locale || 'zh-CN');
@@ -121,7 +121,10 @@ export default function App() {
     refreshStatus();
     void api.getSettings().then(setSettings).catch(e => setError(errorText(e)));
     void api.getResources().then(setCatalog).catch(e => setError(errorText(e)));
-    const unsubscribe = api.onFocus(() => { setSettingsOpen(false); input.current?.focus(); input.current?.select(); });
+    const unsubscribe = api.onFocus(() => {
+      setRecommendations(previous => pickRecommendations(previous));
+      setSettingsOpen(false); input.current?.focus(); input.current?.select();
+    });
     const unsubscribeSettings = api.onOpenSettings(() => openSettings());
     const unsubscribeResources = api.onResourceProgress(progress => {
       if (['complete', 'cancelled', 'error'].includes(progress.phase)) void api.getResources().then(setCatalog).catch(e => setError(errorText(e)));
@@ -221,7 +224,8 @@ export default function App() {
         else api?.hide();
       }
       if (event.key === 'Enter' && (mac ? event.metaKey : event.ctrlKey) && !settingsOpen) {
-        event.preventDefault(); translateNow();
+        event.preventDefault();
+        if (busy) cancelTranslation(); else translateNow();
       }
       if (event.target === input.current && resolvedMode === 'dictionary' && lookup.entries.length) {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -229,15 +233,17 @@ export default function App() {
           setSelected(index => (index + (event.key === 'ArrowDown' ? 1 : -1) + lookup.entries.length) % lookup.entries.length);
         }
         if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+          // Confirming a candidate must not rewrite the user's query: a Chinese
+          // lookup can resolve to an English headword, which would silently
+          // replace what the user typed. Arrow keys and clicks already select
+          // the entry shown on the right, so keep the input text untouched.
           event.preventDefault();
-          const word = lookup.entries[selected]?.word;
-          if (word) changeQuery(word);
         }
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [query, mini, mode, composing, settingsOpen, resolvedMode, lookup, selected, mac]);
+  }, [query, mini, mode, composing, busy, settingsOpen, resolvedMode, lookup, selected, mac]);
 
   useEffect(() => {
     document.getElementById(`candidate-${selected}`)?.scrollIntoView({ block: 'nearest' });
@@ -251,6 +257,10 @@ export default function App() {
   }
 
   function setQueryAndFocus(text: string) { changeQuery(text); input.current?.focus(); }
+
+  function exploreRecommendation(word: string) {
+    setMode('auto'); setQueryAndFocus(word);
+  }
 
   function openSettings(tab = 'general') { refreshResources(); setSettingsTab(tab); setSettingsOpen(true); }
   function refreshResources() { void api.getResources().then(setCatalog).catch(e => setError(errorText(e))); }
@@ -331,16 +341,20 @@ export default function App() {
         </div>
         <div className="ai-button-group sentence-button-group"><button className="ai-trigger" aria-label={t(busy ? '取消翻译' : '翻译')} aria-keyshortcuts={mac ? 'Meta+Enter' : 'Control+Enter'} title={translateShortcut} disabled={!query.trim() || composing} onClick={() => busy ? cancelTranslation() : translateNow({ forceRefresh: true })}>
           {busy ? <LoaderCircle size={24} className="spin" /> : useHy ? <Sparkles size={24} /> : <ArrowLeftRight size={24} />}<span className="translate-button-label">{t(busy ? '取消翻译' : '翻译')}{!busy && <small className="translate-key-hint">{translateShortcut}</small>}</span>
-        </button><div className="sentence-engine-picker"><select aria-label={t('句子翻译方案')} value={settings?.translationEngine || 'none'} onChange={e => void chooseEngine(e.target.value)}>
-          <option value="none">{t('选择翻译方案')}</option><option value="argos">{t('基础翻译')}{!catalog?.argos.ready ? ' · ' + t('下载') : ''}</option><option value="hy">{t('混元 AI')}{!catalog?.hy.ready ? ' · ' + t('下载') : ''}</option><option value="downloads">{t('管理模型…')}</option>
-        </select><ChevronDown size={12} /></div></div>
+        </button><ChoiceMenu className="sentence-engine-picker" label={t('句子翻译方案')} value={settings?.translationEngine || 'none'}
+          disabled={!settings} align="end" onChange={value => void chooseEngine(value)} choices={[
+            { value: 'none', label: t('选择翻译方案') },
+            { value: 'argos', label: t('基础翻译') + (!catalog?.argos.ready ? ' · ' + t('下载') : '') },
+            { value: 'hy', label: t('混元 AI') + (!catalog?.hy.ready ? ' · ' + t('下载') : '') },
+            { value: 'downloads', label: t('管理模型…'), action: true },
+          ]} /></div>
         </div>
         <div className="search-toolbar">
           <div className="segmented" aria-label={t("查询模式")}>{([['auto', t("自动")], ['dictionary', t("查词")], ['translate', t("句子翻译")]] as const).map(([value, label]) =>
             <button key={value} className={mode === value ? 'selected' : ''} aria-pressed={mode === value} onClick={() => changeMode(value)}>{label}</button>)}</div>
-          {mode !== 'translate' && <div className="active-dictionary"><BookOpen size={12} /><select aria-label={t("选择当前词库")} value={settings?.dictionaryId || 'ecdict'} onChange={e => void quickSettings({ dictionaryId: e.target.value })}>
-            {(catalog?.dictionaries || []).filter(item => item.installed).map(item => <option key={item.id} value={item.id}>{t('{language}词库', { language: t(item.languageName) })}</option>)}
-          </select><ChevronDown size={11} /></div>}
+          {mode !== 'translate' && <ChoiceMenu className="active-dictionary" icon={<BookOpen size={12} aria-hidden="true" />} label={t('选择当前词库')}
+            value={settings?.dictionaryId || 'ecdict'} disabled={!settings || !catalog} onChange={value => void quickSettings({ dictionaryId: value })}
+            choices={(catalog?.dictionaries || []).filter(item => item.installed).map(item => ({ value: item.id, label: t('{language}词库', { language: t(item.languageName) }) }))} />}
           {(mode === 'translate' || resolvedMode === 'translate') && <div className="direction-picker"><ArrowLeftRight size={13} /><select aria-label={t("翻译方向")} value={direction} onChange={e => { invalidate(); setDirection(e.target.value as Direction); }}>
             {(['auto', 'en-zh', 'zh-en', ...(useHy ? ['es-zh', 'zh-es', 'ja-zh', 'zh-ja', 'ko-zh', 'zh-ko', 'fr-zh', 'zh-fr'] : [])]).map((value, index) => <option key={value} value={value}>{t(['自动识别语言', '英文 → 中文', '中文 → 英文', '西班牙语 → 中文', '中文 → 西班牙语', '日语 → 中文', '中文 → 日语', '韩语 → 中文', '中文 → 韩语', '法语 → 中文', '中文 → 法语'][index])}</option>)}
             </select><ChevronDown size={12} /></div>}
@@ -362,7 +376,7 @@ export default function App() {
           {!query.trim() ? <div className="welcome">
             <div className="welcome-art"><img src={appIcon} alt="" /></div>
             <p>{t("输入单词或词组开始查询。")}<br />{!sentenceEnabled && t("整句翻译可在设置中开启。")}</p>
-            <div className="example-words">{(multilingualDictionary ? languageExamples[activeDictionary?.languageCode || ''] || [activeDictionary?.example || ''] : ['serendipity', 'resilience', '恰到好处']).filter(Boolean).map(word => <button key={word} onClick={() => setQueryAndFocus(word)}>{word}<ArrowRight size={12} /></button>)}</div>
+            <div className="example-words" data-testid="home-recommendations">{recommendations.map((word, index) => <button key={word} lang={index < 2 ? 'en' : 'zh-CN'} onClick={() => exploreRecommendation(word)}>{word}<ArrowRight size={12} /></button>)}</div>
             <button className="sentence-example" onClick={() => { if (!sentenceEnabled) { openSettings('engines'); return; } setMode('auto'); setQueryAndFocus('The best way to predict the future is to create it.'); }}>{sentenceEnabled ? t("试试整句翻译") : t("按需开启整句翻译")}<ArrowRight size={13} /></button>
           </div> : resolvedMode === 'translate' ? <div className="translation-panel">
             <div className="panel-heading"><span className="eyebrow">{translation?.direction === 'zh-en' ? t("英文译文") : t("整句翻译")}</span><span className="source-label"><Globe2 size={12} />{!sentenceEnabled ? t("按需启用") : t(engineName)}</span></div>
@@ -379,9 +393,9 @@ export default function App() {
 
           </div> : <>
             <aside className="candidates"><div className="candidate-heading">{lookup.corrected ? t("相近拼写") : t("推荐词条")}<span>{lookup.entries.length ? t('{count} 条', { count: lookup.entries.length }) : ''}</span></div>
-              <div className="candidate-list" role="listbox" aria-label={t("推荐词条")}>{lookup.entries.map((entry, index) => <button id={`candidate-${index}`} key={`${entry.dictionaryId}-${entry.id}`} role="option" aria-selected={index === selected} className={`candidate ${index === selected ? 'chosen' : ''}`} onClick={() => { setSelected(index); setExpanded(false); }}>
+              <div className="candidate-list" role="listbox" aria-label={t("推荐词条")}>{lookup.entries.map((entry, index) => <button id={`candidate-${index}`} key={`${entry.dictionaryId}-${entry.id}`} role="option" aria-selected={index === selected} className={`candidate ${index === selected ? 'chosen' : ''}`} onClick={() => { setSelected(index); setExpanded(false); input.current?.focus(); }}>
                 <strong>{entry.word}{settings?.autoDictionary && <small className="candidate-language">{t(catalog?.dictionaries.find(item => item.id === entry.dictionaryId)?.languageName || '英语')}</small>}</strong><span>{entry.translation.split('\n')[0]}</span>{index === selected && <ArrowRight size={13} className="candidate-arrow" />}</button>)}</div>
-              <div className="candidate-hint"><ArrowDown size={12} />{t("上下选择")}<span>{t("↵ 确认")}</span></div>
+              <div className="candidate-hint"><ArrowDown size={12} />{t("上下选择")}</div>
             </aside>
             <article className="entry-panel" key={`${currentEntry?.dictionaryId}-${currentEntry?.id}`}>
               {currentEntry ? <>

@@ -56,7 +56,6 @@ textarea::placeholder { color: var(--placeholder); font-size: 15px; }
 .ai-loading { display: flex; align-items: center; gap: 9px; color: var(--muted); padding: 24px 0; font-size: 12px; }
 .ai-result .error-banner { margin-top: 16px; }
 .search-toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 12px 0 18px; flex-shrink: 0; }
-.active-dictionary select { background: var(--page); color: var(--secondary); border: none; font: inherit; appearance: none; cursor: pointer; padding: 4px 0; }
 .auto-dictionary { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; cursor: pointer; }
 .auto-dictionary input { accent-color: var(--accent); cursor: pointer; }
 .candidate-language { font-size: 9px; font-weight: 400; margin-left: 7px; color: var(--muted); }
@@ -67,7 +66,7 @@ textarea::placeholder { color: var(--placeholder); font-size: 15px; }
 .translation-notice-close { display: grid; place-items: center; flex-shrink: 0; width: 34px; color: var(--muted); border-left: 1px solid var(--border); }
 .translation-notice-close:hover { color: var(--accent); background: var(--tint); }
 .engine-current { color: var(--accent); font-size: 12px; margin-bottom: 12px; }
-.active-dictionary select:focus-visible, .auto-dictionary input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.auto-dictionary input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .segmented { display: flex; gap: 2px; background: var(--segment); padding: 3px; border-radius: 8px; }
 .segmented button { color: var(--muted); font-size: 11px; padding: 5px 16px; border-radius: 5px; }
 .segmented button.selected { background: var(--card); color: var(--text); box-shadow: 0 1px 3px #0000000c; font-weight: 600; }
@@ -279,6 +278,14 @@ textarea::placeholder { color: var(--placeholder); font-size: 15px; }
 .ai-style-menu > button[aria-checked="true"] { color: var(--accent); }
 .ai-style-menu > button > svg { flex-shrink: 0; }
 .ai-style-menu > .ai-style-manage { border-top: 1px solid var(--border); border-radius: 0 0 5px 5px; margin-top: 4px; }
+.choice-picker { position: relative; min-width: 0; }
+.choice-trigger { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-width: 0; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font-size: 11px; }
+.choice-trigger > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choice-trigger > svg { flex-shrink: 0; pointer-events: none; }
+.choice-trigger:hover { background: var(--hover); }
+.choice-menu { top: calc(100% + 5px); font-size: 12px; max-width: calc(100vw - 16px); }
+.choice-menu.align-start { left: 0; right: auto; }
+.choice-menu.align-end { right: 0; left: auto; }
 .style-dialog { width: min(600px, calc(100vw - 48px)); max-height: 85vh; border: 1px solid var(--border); border-radius: 16px; padding: 24px; color: var(--text); background: var(--card); }
 .style-dialog::backdrop { background: #0007; }
 .style-dialog h2 { margin: 0 0 8px; font-size: 18px; }

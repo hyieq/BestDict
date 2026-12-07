@@ -1,4 +1,5 @@
 import { _electron as electron } from 'playwright';
+import { menuChoice } from './menu-choice.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { writeFile } from 'node:fs/promises';
@@ -12,7 +13,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.getByText('离线资源已就绪').waitFor();
   const input = page.getByRole('textbox', { name: '输入单词或句子' });
-  const picker = page.getByRole('combobox', { name: '选择当前词库' });
+  const picker = menuChoice(page, '选择当前词库');
   const auto = page.getByRole('checkbox', { name: '自动匹配词库' });
   assert.equal(await auto.isChecked(), true);
   for (const [word, gloss, language] of [['perro', /狗/, '西班牙语'], ['사랑', /爱|愛/, '韩语'], ['猫', /貓|猫/, '日语'], ['hello', /喂/, '英语']]) {
@@ -43,6 +44,13 @@ try {
   assert.equal(saved.autoDictionary, false);
   assert.equal(saved.dictionaryId, 'wiktionary-es-zh');
   await auto.check();
+  await input.fill('');
+  const suggestions = page.getByTestId('home-recommendations').getByRole('button');
+  const firstSuggestion = (await suggestions.nth(0).textContent() || '').trim();
+  await suggestions.nth(0).click();
+  await page.getByTestId('entry-word').filter({ hasText: firstSuggestion }).waitFor();
+  assert.equal(await picker.inputValue(), 'wiktionary-es-zh', 'Clicking a suggestion leaves the selected dictionary unchanged.');
+  assert.equal(await desktop.evaluate(() => globalThis.__bestdictNative.readSettings().dictionaryId), 'wiktionary-es-zh');
   await picker.selectOption('ecdict');
   await input.fill('perro');
   await page.waitForTimeout(400);
@@ -52,7 +60,7 @@ try {
   await input.fill('perro');
   await page.getByTestId('entry-word').filter({ hasText: /^perro$/ }).waitFor();
   assert.deepEqual(errors, []);
-  const result = { passed: true, packaged: !!executablePath, checks: ['four automatic languages plus ambiguous French', 'perro Spanish definition', 'ambiguous bonjour retains French match', 'manual selection wins ties', 'unchecked stays in selected dictionary', 'direct dropdown without settings', 'settings persisted', 'reload restores automatic matching'] };
+  const result = { passed: true, packaged: !!executablePath, checks: ['four automatic languages plus ambiguous French', 'perro Spanish definition', 'ambiguous bonjour retains French match', 'manual selection wins ties', 'unchecked stays in selected dictionary', 'direct dropdown without settings', 'suggestions preserve selected dictionary', 'settings persisted', 'reload restores automatic matching'] };
   await writeFile('test-results/auto-dictionary.json', JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result));
 } finally { await desktop.close(); }

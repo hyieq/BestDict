@@ -109,7 +109,10 @@ try {
   await desktop.evaluate(() => {
     const { capture } = globalThis.__bestdictNative.getServices();
     capture.engines = () => ({ hy: true, argos: false });
-    capture.runTranslation = async text => ({ text: '你好，欢迎使用 BestDict。\n学习语言，探索新的世界。', direction: 'en-zh', engine: 'Test translator', cached: false });
+    capture.runTranslation = async text => {
+      globalThis.__captureRunCount = (globalThis.__captureRunCount || 0) + 1;
+      return { text: '你好，欢迎使用 BestDict。\n学习语言，探索新的世界。', direction: 'en-zh', engine: 'Test translator', cached: false };
+    };
   });
   await result.getByRole('button', { name: '关闭', exact: true }).click();
   result = await selectFixture();
@@ -118,6 +121,10 @@ try {
   assert.equal(await result.locator('.capture-translated').count(), 0);
   await result.getByRole('button', { name: '翻译', exact: true }).click();
   await result.locator('.capture-translated').waitFor();
+  const beforeDirection = await desktop.evaluate(() => globalThis.__captureRunCount);
+  await result.getByRole('combobox', { name: '翻译方向' }).selectOption('en-zh');
+  await result.locator('.capture-translated').waitFor();
+  assert.equal(await desktop.evaluate(() => globalThis.__captureRunCount), beforeDirection + 1, 'Changing direction retranslates instead of silently clearing the result.');
   await desktop.evaluate(() => globalThis.__bestdictNative.getServices().capture.publish({ engines: { hy: false, argos: true } }));
   await result.getByText('基础翻译', { exact: true }).waitFor();
   await result.locator('.capture-translated').waitFor();

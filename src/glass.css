@@ -60,9 +60,9 @@ body { background: transparent; }
 .segmented { padding: 4px; border: 1px solid var(--border); border-radius: 11px; }
 .segmented button { padding: 6px 14px; border-radius: 7px; font-size: 12px; }
 .segmented button.selected { background: var(--card); color: var(--accent); box-shadow: 0 2px 6px #18355614, inset 0 0 0 1px var(--glass-highlight); }
-.active-dictionary { font-size: 11px; gap: 6px; padding: 5px 8px; border-radius: 8px; }
+.active-dictionary { font-size: 11px; padding: 0; border-radius: 8px; }
 .active-dictionary:hover, .direction-picker:hover { background: var(--hover); }
-.active-dictionary select, .direction-picker select { background: transparent; }
+.direction-picker select { background: transparent; }
 select option { background: var(--page); color: var(--text); }
 .auto-dictionary { margin-left: auto; gap: 6px; }
 .translation-engine-status { flex-shrink: 0; margin: 0 0 12px; border-radius: 9px; padding: 7px 10px; background: var(--surface); border-color: var(--border); font-size: 10px; }
@@ -194,10 +194,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   .candidate.chosen strong { color: HighlightText; }
 }
 
-.sentence-engine-picker { display: flex; align-items: center; margin: 0 6px 6px; border: 1px solid #ffffff55; border-radius: 8px; padding: 4px 6px; gap: 4px; }
-.sentence-engine-picker select { appearance: none; border: 0; background: transparent; color: inherit; width: 100%; min-width: 0; font: inherit; font-size: 11px; text-align: center; cursor: pointer; }
-.sentence-engine-picker option { background: var(--popup); color: var(--text); }
-.sentence-engine-picker svg { flex-shrink: 0; pointer-events: none; }
+.sentence-engine-picker { margin: 0 6px 6px; }
+.sentence-engine-picker .choice-trigger { color: inherit; border-color: #ffffff42; background: #ffffff12; justify-content: center; padding: 4px 8px; }
+.sentence-engine-picker .choice-trigger:hover { background: #ffffff24; }
 .sentence-style { margin-left: auto; min-width: 70px; }
 .sentence-style .ai-style-select { width: 100%; margin: 0; color: var(--text); border-color: var(--border); background: var(--card); }
 .translation-more { margin-top: 14px; font-size: 12px; color: var(--muted); }

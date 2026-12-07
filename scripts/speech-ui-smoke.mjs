@@ -1,4 +1,5 @@
 import { _electron as electron } from 'playwright';
+import { menuChoice } from './menu-choice.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 
@@ -70,7 +71,7 @@ try {
   await basic.getByRole('button', { name: '播放发音' }).click();
   await release();
   await page.waitForFunction(() => window.__played === 2);
-  await page.getByRole('combobox', { name: '句子翻译方案', exact: true }).selectOption('hy');
+  await menuChoice(page, '句子翻译方案').selectOption('hy');
   const ai = page.locator('.translation-panel');
   await ai.getByRole('button', { name: '播放发音' }).waitFor();
   await page.getByTestId('translation-result').filter({ hasText: '之前' }).waitFor();

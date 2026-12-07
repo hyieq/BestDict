@@ -2,6 +2,7 @@ import { _electron as electron } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { menuChoice } from './menu-choice.mjs';
 const env = { ...process.env, BESTDICT_TEST: '1', BESTDICT_TEST_SHORTCUT: 'Control+Alt+Shift+F11' };
 delete env.ELECTRON_RUN_AS_NODE; delete env.BESTDICT_LIBRARY;
 const executablePath = process.env.BESTDICT_TEST_EXE;
@@ -38,7 +39,7 @@ try {
   });
   await page.reload();
   const input = page.getByRole('textbox', { name: '输入单词或句子' });
-  const selector = page.getByRole('combobox', { name: '句子翻译方案', exact: true });
+  const selector = menuChoice(page, '句子翻译方案');
   const calls = () => desktop.evaluate(() => ({ basic: globalThis.__routing.basic.length, ai: globalThis.__routing.ai.length }));
   const sentence = 'Please send me the report before Friday.';
   await input.fill(sentence);
@@ -109,6 +110,9 @@ try {
   await page.getByRole('button', { name: '翻译', exact: true }).click();
   await page.getByRole('button', { name: '取消翻译', exact: true }).waitFor();
   await page.waitForTimeout(100);
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await page.getByRole('button', { name: '翻译', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '取消翻译', exact: true }).count(), 0, 'The shortcut cancels an in-flight translation like the button.');
   await input.fill('apple');
   await page.getByTestId('entry-word').filter({ hasText: 'apple' }).waitFor();
   await desktop.evaluate(() => globalThis.__routing.stale?.());
@@ -137,7 +141,7 @@ try {
     await page.getByRole('textbox').first().fill(sentence);
     await page.getByTestId('translation-result').waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight), false);
-    const box = await page.getByRole('combobox', { name: locale === 'en' ? 'Sentence translation' : '句子翻译方案', exact: true }).boundingBox();
+    const box = await menuChoice(page, locale === 'en' ? 'Sentence translation' : '句子翻译方案').boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= await page.evaluate(() => innerWidth));
     const png = await desktop.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
     await writeFile(path.join(output, locale + '.png'), Buffer.from(png, 'base64'));

@@ -83,10 +83,10 @@ function Result({ state, t }: { state: State; t: (s: string) => string }) {
   const hasEngine = state.engines?.hy || state.engines?.argos;
   const stopSpeech = speech.stop;
   function cancel() { revision.current++; setBusy(false); stopSpeech(); void api.cancelWork().catch(() => {}); }
-  async function run(source = text) {
+  async function run(source = text, nextDirection = direction) {
     const current = ++revision.current;
     stopSpeech(); setBusy(true); setError(''); setTranslation(null);
-    try { const result = await api.translate(source, direction, 'auto'); if (revision.current === current) setTranslation(result); }
+    try { const result = await api.translate(source, nextDirection, 'auto'); if (revision.current === current) setTranslation(result); }
     catch (e) { if (revision.current === current) setError(message(e)); }
     finally { if (revision.current === current) setBusy(false); }
   }
@@ -120,7 +120,11 @@ function Result({ state, t }: { state: State; t: (s: string) => string }) {
       <button className="icon-button" aria-label={t('关闭')} onClick={() => void api.close()}><X size={18} /></button>
     </div></header>
     <div className="capture-content">
-      <div className="capture-toolbar"><select aria-label={t('翻译方向')} value={direction} onChange={e => { cancel(); setTranslation(null); setDirection(e.target.value); }}><option value="auto">{t('自动识别')}</option><option value="en-zh">English → 中文</option><option value="zh-en">中文 → English</option></select>
+      <div className="capture-toolbar"><select aria-label={t('翻译方向')} value={direction} onChange={e => {
+        const next = e.target.value;
+        cancel(); setTranslation(null); setDirection(next);
+        if (hasEngine && text.trim()) void run(text, next);
+      }}><option value="auto">{t('自动识别')}</option><option value="en-zh">English → 中文</option><option value="zh-en">中文 → English</option></select>
         <span>{state.engines?.hy ? t('混元 AI') : state.engines?.argos ? t('基础翻译') : t('未开启')}</span></div>
       <details className="capture-preview"><summary>{t('查看截图')}</summary><img src={state.image} alt={t('截图选区')} /></details>
       <section className="capture-source"><div className="capture-label"><label htmlFor="ocr-text">{t('原文 · 可编辑')}</label><button className="icon-button" disabled={!text} aria-label={t('复制原文')} onClick={() => void copy(text)}><Copy size={14} /></button></div>

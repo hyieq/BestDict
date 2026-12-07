@@ -1,4 +1,5 @@
 import { _electron as electron } from 'playwright';
+import { menuChoice } from './menu-choice.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -41,11 +42,11 @@ try {
   await page.getByRole('tab', { name: '模型与词库', exact: true }).click();
   await page.screenshot({ path: path.join(captures, 'dictionaries.png') });
   await page.getByRole('button', { name: '保存设置', exact: true }).click();
-  await page.getByRole('combobox', { name: '选择当前词库' }).selectOption('wiktionary-es-zh');
+  await menuChoice(page, '选择当前词库').selectOption('wiktionary-es-zh');
   const cases = [['es', 'hola', /你好/], ['ja', '猫', /[猫貓]/], ['ko', '사랑', /[爱愛]/], ['fr', 'bonjour', /你好|早安/]];
   for (const [code, word, gloss] of cases) {
     if (code !== 'es') {
-      await page.getByRole('combobox', { name: '选择当前词库' }).selectOption(`wiktionary-${code}-zh`);
+      await menuChoice(page, '选择当前词库').selectOption(`wiktionary-${code}-zh`);
     }
     await input.fill(word);
     await page.getByTestId('entry-word').filter({ hasText: word }).waitFor();
@@ -58,7 +59,7 @@ try {
   await page.getByRole('button', { name: '保存设置', exact: true }).click();
   await page.getByRole('button', { name: '句子翻译', exact: true }).click();
   await input.fill('Bonjour, comment allez-vous ?');
-  await page.getByRole('combobox', { name: '句子翻译方案', exact: true }).selectOption('hy');
+  await menuChoice(page, '句子翻译方案').selectOption('hy');
   await page.getByTestId('translation-result').waitFor({ timeout: 180000 });
   assert.match(await page.getByTestId('translation-result').innerText(), /你好|您好/);
   assert.equal(await page.evaluate(() => window.bestdict.getSettings().then(s => s.translationEngine)), 'hy');
@@ -68,7 +69,7 @@ try {
   await page.getByRole('button', { name: '深色', exact: true }).click();
   await page.getByRole('tab', { name: '模型与词库', exact: true }).click();
   await page.getByRole('button', { name: '保存设置', exact: true }).click();
-  await page.getByRole('combobox', { name: '选择当前词库' }).selectOption('ecdict');
+  await menuChoice(page, '选择当前词库').selectOption('ecdict');
   await page.getByRole('button', { name: '查词', exact: true }).click();
   await input.fill('serendipity');
   await page.getByTestId('entry-word').filter({ hasText: 'serendipity' }).waitFor();
