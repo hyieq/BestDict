@@ -113,15 +113,40 @@ try {
   await page.keyboard.press('ControlOrMeta+Enter');
   await page.getByRole('button', { name: '翻译', exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: '取消翻译', exact: true }).count(), 0, 'The shortcut cancels an in-flight translation like the button.');
+  await desktop.evaluate(() => { globalThis.__routing.hold = false; });
   await input.fill('apple');
   await page.getByTestId('entry-word').filter({ hasText: 'apple' }).waitFor();
   await desktop.evaluate(() => globalThis.__routing.stale?.());
   assert.equal(await page.getByTestId('translation-result').count(), 0);
-  const phraseCalls = await calls();
-  await input.fill('qzx imaginary phrase');
+  const wordCalls = await calls();
+  await input.fill('qzx');
   await page.getByText('暂未找到这个词条').waitFor();
-  assert.deepEqual(await calls(), phraseCalls);
-  await desktop.evaluate(() => { globalThis.__routing.hold = false; });
+  await page.waitForTimeout(850);
+  assert.deepEqual(await calls(), wordCalls, 'Unknown single word keeps the dictionary result.');
+  const phraseCalls = await calls();
+  const phrase = '到达终点时';
+  await input.fill(phrase);
+  await page.getByTestId('translation-result').filter({ hasText: '混元译文' }).waitFor();
+  assert.equal(await page.getByTestId('translation-eyebrow').innerText(), '词典未收录 · 自动翻译');
+  assert.deepEqual(await input.evaluate(element => [element.selectionStart, element.selectionEnd, element.value]),
+    [phrase.length, phrase.length, phrase], 'Automatic fallback must not select the query.');
+  const afterFallback = await calls();
+  assert.equal(afterFallback.ai, phraseCalls.ai + 1);
+  await page.getByRole('button', { name: '查词', exact: true }).click();
+  await page.getByText('暂未找到这个词条').waitFor();
+  await page.waitForTimeout(850);
+  assert.deepEqual(await calls(), afterFallback, 'Manual dictionary mode never auto-translates.');
+  await page.getByRole('button', { name: '自动', exact: true }).click();
+  await input.fill(sentence);
+  await page.getByTestId('translation-result').filter({ hasText: '混元译文' }).waitFor();
+  const nextText = 'apple';
+  for (const key of ['ControlOrMeta+Enter', 'Enter']) {
+    await input.fill(nextText);
+    await input.press(key);
+    await page.getByTestId('translation-result').filter({ hasText: '混元译文' }).waitFor();
+    assert.deepEqual(await input.evaluate(element => [element.selectionStart, element.selectionEnd, element.value]),
+      [0, nextText.length, nextText], key + ' selects the query after the translation result arrives.');
+  }
   await input.fill(sentence);
   await page.getByTestId('translation-result').filter({ hasText: '混元译文' }).waitFor();
   await page.evaluate(() => window.bestdict.removeResource('argos'));
@@ -151,7 +176,7 @@ try {
   await page.evaluate(() => window.bestdict.downloadResource('hy-mt2'));
   assert.equal(await page.evaluate(() => window.bestdict.getSettings().then(s => s.translationEngine)), 'none', 'Explicit off survives reinstall.');
   assert.deepEqual(errors, []);
-  const result = { passed: true, simulatedInference: true, checks: ['single active provider and result', 'first install activation', 'second install retains choice', 'main/settings synchronization', 'persisted choice', 'screenshot follows choice', 'direction reset', 'stale response isolation on switch/edit/cancel', 'dismissal preserves active inference', 'unknown phrase remains dictionary', 'inactive removal preserves choice', 'active removal disables', 'reinstall preserves explicit off', 'compact Chinese and scaled English layout'] };
+  const result = { passed: true, simulatedInference: true, checks: ['single active provider and result', 'first install activation', 'second install retains choice', 'main/settings synchronization', 'persisted choice', 'screenshot follows choice', 'direction reset', 'stale response isolation on switch/edit/cancel', 'dismissal preserves active inference', 'unknown word remains dictionary', 'missing phrase auto-translates without selecting input', 'manual dictionary mode stays offline', 'explicit shortcut still selects input', 'inactive removal preserves choice', 'active removal disables', 'reinstall preserves explicit off', 'compact Chinese and scaled English layout'] };
   await writeFile(path.join(output, 'report.json'), JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result));
 } finally { await desktop.close(); }

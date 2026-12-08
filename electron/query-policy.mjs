@@ -7,6 +7,16 @@ export function isSentence(text) {
   return words.length >= 6 || (words.length >= 3 && /\b(?:am|is|are|was|were|have|has|will|would|can|could|should|please)\b/iu.test(text));
 }
 
+// Only treat unmistakable phrases as fallback translation candidates. Single
+// words, short unknown tokens and likely typos keep the dictionary result.
+export function isPhraseLike(text) {
+  const value = text.trim();
+  if (!value) return false;
+  if (/[\n。！？!?]/u.test(value)) return true;
+  if ((value.match(/[\u3400-\u9fff]/gu) || []).length >= 4) return true;
+  return value.split(/\s+/u).filter(Boolean).length >= 2;
+}
+
 export function basicDirection(text, direction = 'auto') {
   if (direction !== 'auto') {
     if (!['en-zh', 'zh-en'].includes(direction)) throw new Error('基础翻译仅支持中英双向，请使用 混元 AI 翻译。');

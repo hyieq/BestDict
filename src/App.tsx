@@ -8,7 +8,7 @@ import appIcon from './assets/app-icon.png';
 import { createTranslator } from './i18n';
 import type { Direction, LookupResult, Mode, Settings, Status, Translation, ResourceCatalog, AIOptions } from './types';
 import { formatShortcut } from '../electron/shortcut-policy.mjs';
-import { isSentence } from '../electron/query-policy.mjs';
+import { isPhraseLike, isSentence } from '../electron/query-policy.mjs';
 import { useSpeech } from './useSpeech';
 import SpeechButton from './SpeechButton';
 import MiniDictionary from './MiniDictionary';
@@ -34,6 +34,7 @@ export default function App() {
   const [selected, setSelected] = useState(0);
   const [translation, setTranslation] = useState<Translation | null>(null);
   const [resolvedMode, setResolvedMode] = useState<'dictionary' | 'translate'>('dictionary');
+  const [autoTranslated, setAutoTranslated] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState<Status | null>(null);
@@ -54,6 +55,7 @@ export default function App() {
   const revision = useRef(0);
   const statusRevision = useRef(0);
   const immediateRun = useRef(false);
+  const selectAfterTranslation = useRef(false);
   const currentEntry = lookup.entries[selected];
   const activeStyle = settings?.aiStyles.find(s => s.id === settings.aiStyleId);
   const useHy = settings?.translationEngine === 'hy';
@@ -137,6 +139,7 @@ export default function App() {
     revision.current++;
     setBusy(false);
     if (!keepResult) setTranslation(null);
+    setAutoTranslated(false);
     nextOptions.current = {};
     setNotice('');
     setCopied(false);
@@ -146,6 +149,7 @@ export default function App() {
 
   function changeQuery(value: string) {
     invalidate();
+    selectAfterTranslation.current = false;
     if (mini) { setLookup(emptyLookup); setBusy(!!value.trim()); }
     immediateRun.current = false;
     setForcedQuery(null);
@@ -169,6 +173,7 @@ export default function App() {
 
   function changeMode(value: Mode) {
     invalidate();
+    selectAfterTranslation.current = false;
     immediateRun.current = false;
     setForcedQuery(null);
     setMode(value);
@@ -184,7 +189,7 @@ export default function App() {
     const forceTranslation = forcedQuery === query;
     const delay = immediate ? 0 : mode === 'translate' ? 550 : 100;
     const timer = setTimeout(async () => {
-      if (!text) { setLookup(emptyLookup); setTranslation(null); setResolvedMode('dictionary'); setBusy(false); return; }
+      if (!text) { setLookup(emptyLookup); setTranslation(null); setAutoTranslated(false); setResolvedMode('dictionary'); setBusy(false); return; }
       setError('');
       try {
         let result = emptyLookup;
@@ -192,12 +197,14 @@ export default function App() {
         if (!active || id !== revision.current) return;
         setLookup(result);
         setSelected(index => Math.min(index, Math.max(0, result.entries.length - 1)));
-        const useDictionary = mini || (!forceTranslation && (mode === 'dictionary' || (mode === 'auto' && (result.exact || !isSentence(text)))));
+        const autoFallback = !mini && mode === 'auto' && !forceTranslation && !immediate && !isSentence(text)
+          && settings.translationEngine !== 'none' && !result.entries.length && !result.corrected && isPhraseLike(text);
+        const useDictionary = !autoFallback && (mini || (!forceTranslation && (mode === 'dictionary' || (mode === 'auto' && (result.exact || !isSentence(text))))));
         setResolvedMode(useDictionary ? 'dictionary' : 'translate');
         if (useDictionary) { setBusy(false); return; }
         if (settings.translationEngine === 'none') { setBusy(false); return; }
         setBusy(true);
-        if (mode !== 'translate' && !immediate) await new Promise(resolve => setTimeout(resolve, 450));
+        if (mode !== 'translate' && !immediate) await new Promise(resolve => setTimeout(resolve, autoFallback ? 700 : 450));
         if (!active || id !== revision.current) return;
         const options = nextOptions.current; nextOptions.current = {};
         const translated = await api.translate(text, direction, id, options);
@@ -205,6 +212,12 @@ export default function App() {
         if (translated.notice) setNotice(translated.notice);
         else if (options.forceRefresh && translation?.text === translated.text) setNotice('已重新生成，模型返回了相同译文。可尝试更具体的用词或句式要求。');
         setTranslation({ ...translated, styleName: useHy ? translated.styleApplied === false ? '基本' : activeStyle?.name : undefined, polished: !!options.polishPrompt && translated.styleApplied !== false });
+        setAutoTranslated(autoFallback);
+        if (selectAfterTranslation.current) {
+          selectAfterTranslation.current = false;
+          input.current?.focus();
+          input.current?.select();
+        }
       } catch (e) {
         if (active && id === revision.current) setError(errorText(e));
       } finally {
@@ -221,11 +234,16 @@ export default function App() {
       if (event.key === 'Escape') {
         event.preventDefault();
         if (settingsOpen) { setSettingsOpen(false); input.current?.focus(); }
-        else api?.hide();
+        else { invalidate(); api?.hide(); }
       }
-      if (event.key === 'Enter' && (mac ? event.metaKey : event.ctrlKey) && !settingsOpen) {
-        event.preventDefault();
-        if (busy) cancelTranslation(); else translateNow();
+      if (event.key === 'Enter' && !event.shiftKey && !settingsOpen) {
+        const shortcut = mac ? event.metaKey : event.ctrlKey;
+        if (shortcut || (event.target === input.current && settings?.translationEngine !== 'none')) {
+          event.preventDefault();
+          if (busy) cancelTranslation();
+          else if (query.trim()) { translateNow(); selectAfterTranslation.current = true; }
+          return;
+        }
       }
       if (event.target === input.current && resolvedMode === 'dictionary' && lookup.entries.length) {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -243,7 +261,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [query, mini, mode, composing, busy, settingsOpen, resolvedMode, lookup, selected, mac]);
+  }, [query, mini, mode, composing, busy, settingsOpen, resolvedMode, lookup, selected, mac, settings?.translationEngine]);
 
   useEffect(() => {
     document.getElementById(`candidate-${selected}`)?.scrollIntoView({ block: 'nearest' });
@@ -285,7 +303,8 @@ export default function App() {
   }
 
   function cancelTranslation() {
-    revision.current++; setBusy(false); setNotice('已取消，可点击重新翻译。');
+    revision.current++; setBusy(false); setAutoTranslated(false); setNotice('已取消，可点击重新翻译。');
+    selectAfterTranslation.current = false;
     void api.cancelTranslation().catch(() => {});
   }
 
@@ -323,8 +342,8 @@ export default function App() {
           <button className="chrome-button" aria-label={t('迷你模式')} title={t('迷你模式') + ' · ' + prettyShortcut(settings?.miniShortcut || 'Alt+Shift+D')} onClick={() => switchMini(true)}><PanelTop size={18} /></button>
           {settings?.captureAvailable && <button className="chrome-button" aria-label={t('截图翻译')} title={t('截图翻译') + ' · ' + prettyShortcut(settings?.captureShortcut || 'Alt+Shift+S')} onClick={() => void api.startCapture().catch(e => setError(errorText(e)))}><ScanLine size={18} /></button>}
           <button className="chrome-button github-link" title={t("打开 GitHub 项目")} aria-label={t("打开 GitHub 项目")} onClick={() => void api.openSource('github').catch(e => setError(errorText(e)))}><Github size={19} aria-hidden="true" /><ArrowUpRight size={10} className="external-arrow" aria-hidden="true" /></button>
-          <button className="chrome-button" aria-label={t("最小化")} onClick={() => api?.minimize()}><Minus size={17} /></button>
-          <button className="chrome-button close" aria-label={t("隐藏窗口")} onClick={() => api?.hide()}><X size={17} /></button>
+          <button className="chrome-button" aria-label={t("最小化")} onClick={() => { invalidate(); api?.minimize(); }}><Minus size={17} /></button>
+          <button className="chrome-button close" aria-label={t("隐藏窗口")} onClick={() => { invalidate(); api?.hide(); }}><X size={17} /></button>
         </div>
       </header>
       <section className="workspace">
@@ -379,7 +398,7 @@ export default function App() {
             <div className="example-words" data-testid="home-recommendations">{recommendations.map((word, index) => <button key={word} lang={index < 2 ? 'en' : 'zh-CN'} onClick={() => exploreRecommendation(word)}>{word}<ArrowRight size={12} /></button>)}</div>
             <button className="sentence-example" onClick={() => { if (!sentenceEnabled) { openSettings('engines'); return; } setMode('auto'); setQueryAndFocus('The best way to predict the future is to create it.'); }}>{sentenceEnabled ? t("试试整句翻译") : t("按需开启整句翻译")}<ArrowRight size={13} /></button>
           </div> : resolvedMode === 'translate' ? <div className="translation-panel">
-            <div className="panel-heading"><span className="eyebrow">{translation?.direction === 'zh-en' ? t("英文译文") : t("整句翻译")}</span><span className="source-label"><Globe2 size={12} />{!sentenceEnabled ? t("按需启用") : t(engineName)}</span></div>
+            <div className="panel-heading"><span className="eyebrow" data-testid="translation-eyebrow">{autoTranslated ? t('词典未收录 · 自动翻译') : translation?.direction === 'zh-en' ? t("英文译文") : t("整句翻译")}</span><span className="source-label"><Globe2 size={12} />{!sentenceEnabled ? t("按需启用") : t(engineName)}</span></div>
             {!sentenceEnabled ? <div className="no-results" data-testid="translation-disabled"><ArrowLeftRight size={25} /><h3>{t('句子翻译尚未开启')}</h3><button className="secondary-button" onClick={() => openSettings('resources')}>{t('选择或下载翻译模型')}<ArrowRight size={14} /></button></div> : <>
               {busy && <div className={translation ? 'ai-loading' : 'loading-state'}><LoaderCircle size={23} className="spin" /><span>{t('正在翻译…')}</span></div>}
               {translation && <>
@@ -416,7 +435,7 @@ export default function App() {
                 })}</div></div>}
                 {currentEntry.definition && <div className="english-definition"><button onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>{t("英文释义")}<ChevronDown size={14} className={expanded ? 'rotated' : ''} /></button>{expanded && <p>{currentEntry.definition}</p>}</div>}
                 <button className="entry-source source-link" onClick={() => void api.openSource(resultDictionary?.id || 'ecdict').catch(e => setError(errorText(e)))}>{t("词库来源 ·")} {t(resultDictionary?.source || 'ECDICT')}</button>
-              </> : <div className="no-results"><Search size={26} /><h3>{t("暂未找到这个词条")}</h3><p>{t("试试其他拼写，或切换到翻译。")}</p><button className="secondary-button" onClick={() => translateNow()}>{t("翻译这段内容")}<ArrowRight size={14} /></button></div>}
+              </> : <div className="no-results"><Search size={26} /><h3>{t("暂未找到这个词条")}</h3><p>{sentenceEnabled ? t('试试其他拼写，或按 {shortcut} 翻译。', { shortcut: translateShortcut }) : t("试试其他拼写，或切换到翻译。")}</p><button className="secondary-button" onClick={() => translateNow()}>{t("翻译这段内容")}<ArrowRight size={14} /></button></div>}
             </article>
           </>}
         </section>
