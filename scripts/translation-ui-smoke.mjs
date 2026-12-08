@@ -142,8 +142,13 @@ try {
   const nextText = 'apple';
   for (const key of ['ControlOrMeta+Enter', 'Enter']) {
     await input.fill(nextText);
+    await page.getByRole('button', { name: '翻译', exact: true }).waitFor();
     await input.press(key);
     await page.getByTestId('translation-result').filter({ hasText: '混元译文' }).waitFor();
+    await page.waitForFunction(text => {
+      const element = document.querySelector('textarea[aria-label="输入单词或句子"]');
+      return !!element && element.selectionStart === 0 && element.selectionEnd === text.length && element.value === text;
+    }, nextText, { timeout: 10000 });
     assert.deepEqual(await input.evaluate(element => [element.selectionStart, element.selectionEnd, element.value]),
       [0, nextText.length, nextText], key + ' selects the query after the translation result arrives.');
   }
