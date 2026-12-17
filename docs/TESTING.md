@@ -30,6 +30,11 @@
 运行 `node --test tests/hy.test.cjs`。验证用户报告的中文原句、全部四种风格、自动/明确方向共用正确缓存，
 中文润色要求及英文→中文。不会下载模型。`BESTDICT_PREVIEW_CHINESE=1` 可使预览脚本使用该中文→英文专业风格样例。
 
+流式输出：`node --test tests/ai-options.test.cjs` 用模拟 SSE 响应验证增量片段拼接为最终译文、
+分块边界不影响结果、目标语言校验失败时清空预览后再重试、长度截断仍报错、取消后不再推送预览且不写入缓存，
+以及 `onPartial` 不参与缓存键（同一请求带与不带预览回调仍命中同一缓存）。
+预览只是界面提示，最终译文始终以 `translation:run` 的返回值和目标语言校验为准。
+
 ## 模型与词库中心
 
 `npm run test:resources-ui` 使用隔离客户端和本地 HTTP fixture，验证四个设置标签、

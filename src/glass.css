@@ -107,6 +107,10 @@ select option { background: var(--page); color: var(--text); }
 .icon-button { border-radius: 8px; width: 32px; height: 32px; }
 .copy-button, .secondary-button { border-radius: 9px; }
 .translation-panel { padding: 24px 30px; }
+.translation-caption { font-size: 10px; letter-spacing: 1.4px; }
+.translation-source { border-bottom-color: var(--glass-highlight); }
+.translation-source p { font-size: 15px; }
+.stream-caret { background: var(--accent); }
 .ai-result { background: var(--reading); border-radius: 17px; border-color: var(--glass-highlight); box-shadow: var(--shadow); padding: 16px 22px; animation: reveal-content .2s ease-out; }
 .ai-result-heading { padding-bottom: 2px; }
 .ai-collapse { font-size: 13px; }

@@ -69,6 +69,7 @@ export interface DesktopAPI {
   onAppearance(callback: (appearance: { material: 'acrylic' | 'fallback' | 'solid'; dark: boolean; reducedTransparency: boolean }) => void): () => void;
   lookup(text: string): Promise<LookupResult>;
   translate(text: string, direction: Direction, requestId: number, options?: AIOptions): Promise<Translation>;
+  onTranslationPartial(callback: (data: { requestId: number; text: string }) => void): () => void;
   cancelTranslation(): Promise<void>;
   status(): Promise<Status>;
   checkForUpdates(): Promise<UpdateStatus>;

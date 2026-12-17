@@ -33,6 +33,7 @@ export default function App() {
   const [lookup, setLookup] = useState<LookupResult>(emptyLookup);
   const [selected, setSelected] = useState(0);
   const [translation, setTranslation] = useState<Translation | null>(null);
+  const [partial, setPartial] = useState('');
   const [resolvedMode, setResolvedMode] = useState<'dictionary' | 'translate'>('dictionary');
   const [autoTranslated, setAutoTranslated] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -53,6 +54,7 @@ export default function App() {
   const [systemDark, setSystemDark] = useState(window.matchMedia('(prefers-color-scheme: dark)').matches);
   const input = useRef<HTMLTextAreaElement>(null);
   const revision = useRef(0);
+  const activeRequest = useRef(0);
   const statusRevision = useRef(0);
   const immediateRun = useRef(false);
   const selectAfterTranslation = useRef(false);
@@ -76,7 +78,12 @@ export default function App() {
       else { setQuery(data.text); setMode('auto'); }
     });
     const removeError = api.onCaptureError(setError);
-    return () => { remove(); removeError(); };
+    // Previews are keyed by request id so an obsolete stream can never
+    // overwrite the result of a newer query.
+    const removePartial = api.onTranslationPartial(data => {
+      if (data.requestId === activeRequest.current) setPartial(data.text);
+    });
+    return () => { remove(); removeError(); removePartial(); };
   }, []);
 
   useEffect(() => {
@@ -137,7 +144,9 @@ export default function App() {
 
   function invalidate(keepResult = false) {
     revision.current++;
+    activeRequest.current = 0;
     setBusy(false);
+    setPartial('');
     if (!keepResult) setTranslation(null);
     setAutoTranslated(false);
     nextOptions.current = {};
@@ -207,8 +216,11 @@ export default function App() {
         if (mode !== 'translate' && !immediate) await new Promise(resolve => setTimeout(resolve, autoFallback ? 700 : 450));
         if (!active || id !== revision.current) return;
         const options = nextOptions.current; nextOptions.current = {};
+        activeRequest.current = id;
+        setPartial('');
         const translated = await api.translate(text, direction, id, options);
         if (!active || id !== revision.current) return;
+        setPartial('');
         if (translated.notice) setNotice(translated.notice);
         else if (options.forceRefresh && translation?.text === translated.text) setNotice('已重新生成，模型返回了相同译文。可尝试更具体的用词或句式要求。');
         setTranslation({ ...translated, styleName: useHy ? translated.styleApplied === false ? '基本' : activeStyle?.name : undefined, polished: !!options.polishPrompt && translated.styleApplied !== false });
@@ -303,7 +315,7 @@ export default function App() {
   }
 
   function cancelTranslation() {
-    revision.current++; setBusy(false); setAutoTranslated(false); setNotice('已取消，可点击重新翻译。');
+    revision.current++; activeRequest.current = 0; setBusy(false); setPartial(''); setAutoTranslated(false); setNotice('已取消，可点击重新翻译。');
     selectAfterTranslation.current = false;
     void api.cancelTranslation().catch(() => {});
   }
@@ -400,7 +412,9 @@ export default function App() {
           </div> : resolvedMode === 'translate' ? <div className="translation-panel">
             <div className="panel-heading"><span className="eyebrow" data-testid="translation-eyebrow">{autoTranslated ? t('词典未收录 · 自动翻译') : translation?.direction === 'zh-en' ? t("英文译文") : t("整句翻译")}</span><span className="source-label"><Globe2 size={12} />{!sentenceEnabled ? t("按需启用") : t(engineName)}</span></div>
             {!sentenceEnabled ? <div className="no-results" data-testid="translation-disabled"><ArrowLeftRight size={25} /><h3>{t('句子翻译尚未开启')}</h3><button className="secondary-button" onClick={() => openSettings('resources')}>{t('选择或下载翻译模型')}<ArrowRight size={14} /></button></div> : <>
-              {busy && <div className={translation ? 'ai-loading' : 'loading-state'}><LoaderCircle size={23} className="spin" /><span>{t('正在翻译…')}</span></div>}
+              <div className="translation-source"><span className="translation-caption">{t('原文')}</span><p data-testid="translation-source">{query}</p></div>
+              {busy && !partial && <div className={translation ? 'ai-loading' : 'loading-state'}><LoaderCircle size={23} className="spin" /><span>{t('正在翻译…')}</span></div>}
+              {partial && !translation && <p className="translation-text streaming" data-testid="translation-stream" aria-live="polite">{partial}<span className="stream-caret" aria-hidden="true" /></p>}
               {translation && <>
                 <p className="translation-text" data-testid="translation-result">{translation.text}</p>
                 <div className="translation-meta"><span>{translation.engine}{useHy ? ' · ' + t(translation.styleName || '基本') : ''}{translation.polished ? ' · ' + t('已润色') : ''}{translation.cached ? t(' · 已缓存') : ''}</span><div className="result-actions"><SpeechButton active={speech.active === 'translation'} loading={speech.loading} t={t} onClick={() => void speech.toggle('translation', translation)} /><button className="copy-button" onClick={copyResult}>{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? t('已复制') : t('复制译文')}</button><button className="secondary-button" disabled={busy} onClick={() => translateNow({ forceRefresh: true })}>{t('重新翻译')}</button></div></div>

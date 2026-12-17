@@ -19,10 +19,11 @@ function translationDirection(text, direction, sourceHint = 'en') {
 }
 
 class HyTranslator {
-  constructor({ executable, modelFile, isReady }) {
+  constructor({ executable, modelFile, isReady, idleTimeout = 180_000 }) {
     this.executable = executable;
     this.modelFile = modelFile;
     this.isReady = isReady;
+    this.idleTimeout = idleTimeout;
     this.process = null;
     this.starting = null;
     this.controller = null;
@@ -80,32 +81,79 @@ class HyTranslator {
     this.controller = controller;
     const route = translationDirection(text, direction, hint);
     const { forceRefresh, ...normalized } = translationOptions(options);
+    // Streamed previews are a UI affordance only and never enter the cache key.
+    const onPartial = typeof options?.onPartial === 'function' ? options.onPartial : null;
     const key = JSON.stringify([text, route.direction, normalized]);
     try {
       if (!forceRefresh && this.cache.has(key)) return { ...this.cache.get(key), direction: route.direction, targetLanguage: route.targetName, cached: true, engine: 'Hy-MT2' };
       await this.start();
       if (controller.signal.aborted) throw new Error('请求已取消');
-      const generate = async content => {
+      // Partial output is a preview only. Callers must not treat it as the final
+      // translation until this promise resolves with the validated text.
+      const generate = async (content, onPartial) => {
       const response = await fetch(this.url + '/v1/chat/completions', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.key}` },
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(180_000)]),
         body: JSON.stringify({ model: 'hy-mt2', messages: [{ role: 'user',
           content }],
-          temperature: 0.7, top_p: 0.6, top_k: 20, repeat_penalty: 1.05, max_tokens: 4096, stream: false, seed: 42 }),
+          temperature: 0.7, top_p: 0.6, top_k: 20, repeat_penalty: 1.05, max_tokens: 4096, stream: !!onPartial, seed: 42 }),
       });
       if (!response.ok) throw new Error(`本地翻译服务返回 ${response.status}，请缩短文本后重试。`);
-      const data = await response.json();
-      const choice = data.choices?.[0];
-      if (choice?.finish_reason === 'length') throw new Error('译文超出模型输出长度，请分段翻译。');
-      const translated = choice?.message?.content?.trim();
-      if (!translated) throw new Error('模型未返回译文，请重试。');
+      if (!onPartial) {
+        const data = await response.json();
+        const choice = data.choices?.[0];
+        if (choice?.finish_reason === 'length') throw new Error('译文超出模型输出长度，请分段翻译。');
+        const translated = choice?.message?.content?.trim();
+        if (!translated) throw new Error('模型未返回译文，请重试。');
+        if (controller.signal.aborted) throw new Error('请求已取消');
+        return translated;
+      }
+      if (!response.body) throw new Error('本地翻译服务未返回流式响应。');
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '', collected = '', truncated = false;
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let boundary;
+          // Server-sent events are separated by a blank line; keep any partial tail.
+          while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+            const event = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            for (const line of event.split('\n')) {
+              if (!line.startsWith('data:')) continue;
+              const payload = line.slice(5).trim();
+              if (!payload || payload === '[DONE]') continue;
+              let chunk;
+              try { chunk = JSON.parse(payload); } catch { continue; }
+              const choice = chunk.choices?.[0];
+              if (choice?.finish_reason === 'length') truncated = true;
+              const piece = choice?.delta?.content;
+              if (typeof piece === 'string' && piece) {
+                collected += piece;
+                if (controller.signal.aborted) throw new Error('请求已取消');
+                onPartial(collected);
+              }
+            }
+          }
+        }
+      } finally { reader.cancel().catch(() => {}); }
       if (controller.signal.aborted) throw new Error('请求已取消');
+      if (truncated) throw new Error('译文超出模型输出长度，请分段翻译。');
+      const translated = collected.trim();
+      if (!translated) throw new Error('模型未返回译文，请重试。');
       return translated;
       };
       const valid = output => matchesTargetLanguage(output, route.target);
       const basicTranslation = async () => {
-        let output = await generate(buildPrompt(text, route.targetName, {}));
-        if (!valid(output)) output = await generate(`Translate the following text into ${targetNames[route.target]} only. Do not copy or paraphrase it in its original language. Output only the translation.\n${text}\nOutput language: ${targetNames[route.target]}`);
+        let output = await generate(buildPrompt(text, route.targetName, {}), onPartial);
+        if (!valid(output)) {
+          // The preview was rejected, so drop it before the corrective retry.
+          onPartial?.('');
+          output = await generate(`Translate the following text into ${targetNames[route.target]} only. Do not copy or paraphrase it in its original language. Output only the translation.\n${text}\nOutput language: ${targetNames[route.target]}`, onPartial);
+        }
         if (!valid(output)) throw new Error('模型未返回目标语言的译文，请重新翻译。');
         return output;
       };
@@ -128,7 +176,9 @@ class HyTranslator {
     } finally {
       if (this.controller === controller) {
         this.controller = null;
-        this.idleTimer = setTimeout(() => this.stop(), 60_000);
+        // Reloading a 1.1 GB model costs far more than holding it briefly, so a
+        // follow-up question within a few minutes reuses the warm process.
+        this.idleTimer = setTimeout(() => this.stop(), this.idleTimeout);
         this.idleTimer.unref();
       }
     }

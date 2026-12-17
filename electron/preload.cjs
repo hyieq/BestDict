@@ -49,6 +49,11 @@ contextBridge.exposeInMainWorld('bestdict', {
   },
   lookup: text => ipcRenderer.invoke('dictionary:lookup', text),
   translate: (text, direction, requestId, options) => ipcRenderer.invoke('translation:run', { text, direction, requestId, options }),
+  onTranslationPartial: callback => {
+    const listener = (_event, data) => callback(data);
+    ipcRenderer.on('translation:partial', listener);
+    return () => ipcRenderer.removeListener('translation:partial', listener);
+  },
   cancelTranslation: () => ipcRenderer.invoke('translation:cancel'),
   status: () => ipcRenderer.invoke('app:status'),
   checkForUpdates: () => ipcRenderer.invoke('updates:check'),

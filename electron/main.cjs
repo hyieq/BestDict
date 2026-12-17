@@ -308,7 +308,10 @@ function setupIPC() {
     if (settings.translationEngine === 'none') throw new Error('整句翻译尚未开启，请在设置中下载并启用翻译模型。');
     if (settings.translationEngine === 'hy') {
       const style = settings.aiStyles.find(item => item.id === settings.aiStyleId);
-      return hy.translate(text, direction, 'en', translationOptions({ styleName: style?.name, stylePrompt: style?.prompt, ...options }));
+      // Incremental previews travel on a separate event channel; the handle
+      // result stays the single source of truth for the final translation.
+      const onPartial = !window.isDestroyed() ? partial => { if (!window.isDestroyed()) window.webContents.send('translation:partial', { requestId, text: partial }); } : null;
+      return hy.translate(text, direction, 'en', { ...translationOptions({ styleName: style?.name, stylePrompt: style?.prompt, ...options }), onPartial });
     }
     const route = basicDirection(text, direction);
     // Only the newest request can consume inference time; obsolete work is terminated.

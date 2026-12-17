@@ -16,7 +16,12 @@ class ResourceManager {
     this.progress = data => { this.latestProgress = data; progress(data); };
     this.installer.onProgress = this.progress;
     this.activeJob = null;
+    this.catalogCache = null;
   }
+
+  // Every lookup consults the installed dictionaries, so the filesystem probe is
+  // cached and invalidated whenever an install or removal can change the answer.
+  invalidate() { this.catalogCache = null; }
 
   metadata(id) {
     try { return JSON.parse(fs.readFileSync(path.join(this.library, id, 'metadata.json'), 'utf8')); }
@@ -24,14 +29,16 @@ class ResourceManager {
   }
 
   list() {
+    if (this.catalogCache) return this.catalogCache;
     const builtIn = { id: 'ecdict', name: '英语 ↔ 中文', languageName: '英语', languageCode: 'en', installed: true, builtIn: true,
       source: 'ECDICT', license: 'MIT', homepage: 'https://github.com/skywind3000/ECDICT', count: 770611, example: 'serendipity' };
-    return [builtIn, ...this.catalog.dictionaries.map(spec => {
+    this.catalogCache = [builtIn, ...this.catalog.dictionaries.map(spec => {
       const meta = this.metadata(spec.id);
       return { ...spec, installed: !!meta && meta.id === spec.id && fs.existsSync(path.join(this.library, spec.id, 'dictionary.db')),
         count: meta?.count || 0, source: this.catalog.source.name, license: this.catalog.source.license,
         homepage: this.catalog.source.homepage, downloadBytesEstimate: this.catalog.source.downloadBytesEstimate, builtIn: false };
     })];
+    return this.catalogCache;
   }
 
   database(id) {
@@ -112,6 +119,8 @@ class ResourceManager {
   }
 
   async install(id, sourceFile, { replace = false } = {}) {
+    // A prior removal or external change must not be masked by a stale cache.
+    this.invalidate();
     if (this.activeJob) throw new Error('已有资源正在安装，请等待完成或取消。');
     if (!['argos', 'hy-mt2', 'kokoro', 'multi-dictionaries'].includes(id) && !this.catalog.dictionaries.some(item => item.id === id)) throw new Error('资源无效。');
     if (id === 'argos' && this.argosStatus().ready) throw new Error('Argos 模型已经安装。');
@@ -125,6 +134,7 @@ class ResourceManager {
       this.progress({ id, phase: error.message.includes('取消') ? 'cancelled' : 'error', message: error.message });
       throw error;
     } finally {
+      this.invalidate();
       await this.installer.stop();
       // Hard cancellation does not run Python finally blocks. Clean only known staging files.
       for (const staging of ['dictionary.db.building', this.hySpec.filename + '.incoming', this.hySpec.filename + '.incoming.part']) {
@@ -159,6 +169,7 @@ class ResourceManager {
     for (const file of this.filesFor(id)) for (const suffix of ['', '.part', '.part.json']) await fs.promises.rm(file.target + suffix, { force: true });
   }
   async uninstall(id) {
+    this.invalidate();
     if (this.activeJob) throw new Error('请先暂停下载或安装。');
     const ids = id === 'multi-dictionaries' ? this.catalog.dictionaries.map(item => item.id) : [id];
     this.filesFor(id);
@@ -177,6 +188,7 @@ class ResourceManager {
       }
     }
     await this.clearCache(id);
+    this.invalidate();
   }
 }
 
