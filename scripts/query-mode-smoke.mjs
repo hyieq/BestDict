@@ -24,12 +24,10 @@ try {
   await page.reload();
   const input = page.getByRole('textbox', { name: '输入单词或句子' });
   const calls = () => desktop.evaluate(() => globalThis.__queryCalls.length);
-  const automatic = page.getByRole('button', { name: '自动', exact: true });
   await input.fill('apple');
   await page.getByTestId('entry-word').filter({ hasText: 'apple' }).waitFor();
   await page.getByRole('button', { name: '翻译', exact: true }).click();
   await page.getByTestId('translation-result').waitFor();
-  assert.equal(await automatic.getAttribute('aria-pressed'), 'true');
   await input.fill('banana');
   await page.getByTestId('entry-word').filter({ hasText: 'banana' }).waitFor();
   const before = await calls();
@@ -47,14 +45,19 @@ try {
   await input.fill('Please send me the report before Friday.');
   await page.getByTestId('translation-result').waitFor();
   assert.equal(await calls(), afterClear + 1, 'Automatic sentence detection still works after debounce.');
-  await page.getByRole('button', { name: '句子翻译', exact: true }).click();
+  await input.fill('请周五前发我报告');
+  await page.getByTestId('translation-result').filter({ hasText: '请周五前发我报告' }).waitFor();
+  assert.equal(await calls(), afterClear + 2, 'A Chinese phrase missing from every dictionary falls back to translation.');
+  // The explicit translate button translates the current text once; editing
+  // returns to routing without needing a mode switch.
   await input.fill('apple');
+  await page.getByTestId('entry-word').filter({ hasText: 'apple' }).waitFor();
+  await input.press('ControlOrMeta+Enter');
   await page.getByTestId('translation-result').filter({ hasText: 'apple' }).waitFor();
   await input.fill('banana');
-  await page.getByTestId('translation-result').filter({ hasText: 'banana' }).waitFor();
+  await page.getByTestId('entry-word').filter({ hasText: 'banana' }).waitFor();
   await input.press('ControlOrMeta+A');
   await input.press('Backspace');
-  assert.equal(await automatic.getAttribute('aria-pressed'), 'true', 'Clearing explicit sentence mode restores Auto.');
   await input.fill('apple');
   await page.getByTestId('entry-word').filter({ hasText: 'apple' }).waitFor();
   await desktop.evaluate(() => { globalThis.__delayTranslation = true; });
@@ -65,5 +68,5 @@ try {
   await desktop.evaluate(() => globalThis.__finishTranslation());
   await page.waitForTimeout(100);
   assert.equal(await page.getByTestId('translation-result').count(), 0, 'Obsolete sentence output cannot replace a new word.');
-  console.log('Query mode: one-shot button/shortcut, clear button/keyboard, letter-by-letter lookup, unknown phrase, automatic sentence, explicit sentence mode and obsolete results passed.');
+  console.log('Query mode: one-shot button/shortcut, clear button/keyboard, letter-by-letter lookup, unknown phrase, automatic sentence, one-shot explicit translation and obsolete results passed.');
 } finally { await desktop.close(); }

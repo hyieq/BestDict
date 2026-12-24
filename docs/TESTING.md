@@ -124,7 +124,7 @@ Electron 窗口截图作为屏幕输入，报告中的 nativeCapture 标明是�
 `node --test tests/capture.test.cjs tests/ocr.test.cjs` 验证像素映射、非法选区及下载校验/取消。
 `python -m unittest discover -s tests -p test_ocr_layout.py` 验证分栏及段落合并。
 设置 `BESTDICT_REAL_CAPTURE=1` 后，截图交互测试会额外使用
-`.cache/validation-library/hy-mt2` 中已有的真实 HY 模型验证翻译并保存截图。
+`.cache/validation-library/hy-mt3` 中已有的真实 HY 模型验证翻译并保存截图。
 
 ## 迷你模式
 
@@ -263,7 +263,7 @@ Remove-Item Env:BESTDICT_TEST_EXE
 模拟推理截图只作布局 QA，不作公开 AI 输出宣传；真实词典和 IPC 使用实际客户端。
 `test:ai-styles` / `test:ai-menu` 验证混元风格、默认折叠的润色、刷新失败保留译文与菜单键盘操作。
 截图翻译自动使用相同方案，不能独立激活另一套引擎。
-设置 `BESTDICT_PREVIEW_HY` 指向已有的 `hy-mt2` 模型目录后运行
+设置 `BESTDICT_PREVIEW_HY` 指向已有的 `hy-mt3` 模型目录后运行
 `node scripts/translation-preview.mjs`，会在临时库中复用模型，执行真实推理并更新
 `docs/assets/sentence-translation.png`；不下载权重，也不修改源模型和用户配置。
 

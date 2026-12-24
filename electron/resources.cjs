@@ -47,11 +47,11 @@ class ResourceManager {
     return id === 'ecdict' ? undefined : path.join(this.library, id, 'dictionary.db');
   }
 
-  modelFile() { return path.join(this.library, 'hy-mt2', this.hySpec.filename); }
+  modelFile() { return path.join(this.library, 'hy-mt3', this.hySpec.filename); }
 
   downloadLinks(id) {
     if (id === 'argos') return this.argosSpec.packages.map(p => p.url);
-    if (id === 'hy-mt2') return [this.hySpec.url];
+    if (id === 'hy-mt3') return [this.hySpec.url];
     if (id === 'kokoro') return [this.kokoroSpec.url];
     throw new Error('资源无效。');
   }
@@ -59,8 +59,8 @@ class ResourceManager {
   filesFor(id) {
     const cache = path.join(this.library, 'cache');
     if (id === 'argos') return this.argosSpec.packages.map(p => ({ ...p, target: path.join(cache, 'argos', p.filename) }));
-    if (id === 'hy-mt2' || id === 'kokoro') {
-      const spec = id === 'hy-mt2' ? this.hySpec : this.kokoroSpec;
+    if (id === 'hy-mt3' || id === 'kokoro') {
+      const spec = id === 'hy-mt3' ? this.hySpec : this.kokoroSpec;
       return [{ ...spec, target: path.join(cache, spec.filename) }];
     }
     if (id === 'multi-dictionaries' || this.catalog.dictionaries.some(item => item.id === id)) {
@@ -71,7 +71,7 @@ class ResourceManager {
   sourcesFor(id) {
     const files = this.filesFor(id);
     const choices = [{ id: 'official', name: '官方来源', urls: files.map(f => f.url) }];
-    if (id === 'hy-mt2') choices.push({ id: 'hf-mirror', name: 'Hugging Face 镜像', urls: [this.hySpec.url.replace('https://huggingface.co/', 'https://hf-mirror.com/')] });
+    if (id === 'hy-mt3') choices.push({ id: 'hf-mirror', name: 'Hugging Face 镜像', urls: [this.hySpec.url.replace('https://huggingface.co/', 'https://hf-mirror.com/')] });
     return choices;
   }
   async download(id, options, signal) {
@@ -112,7 +112,7 @@ class ResourceManager {
   }
 
   hyStatus() {
-    const meta = this.metadata('hy-mt2');
+    const meta = this.metadata('hy-mt3');
     let size = 0;
     try { size = fs.statSync(this.modelFile()).size; } catch {}
     return { ready: meta?.sha256 === this.hySpec.sha256 && size === this.hySpec.bytes, ...this.hySpec };
@@ -122,14 +122,14 @@ class ResourceManager {
     // A prior removal or external change must not be masked by a stale cache.
     this.invalidate();
     if (this.activeJob) throw new Error('已有资源正在安装，请等待完成或取消。');
-    if (!['argos', 'hy-mt2', 'kokoro', 'multi-dictionaries'].includes(id) && !this.catalog.dictionaries.some(item => item.id === id)) throw new Error('资源无效。');
+    if (!['argos', 'hy-mt3', 'kokoro', 'multi-dictionaries'].includes(id) && !this.catalog.dictionaries.some(item => item.id === id)) throw new Error('资源无效。');
     if (id === 'argos' && this.argosStatus().ready) throw new Error('Argos 模型已经安装。');
-    if (!['argos', 'hy-mt2', 'kokoro', 'multi-dictionaries'].includes(id) && this.list().find(item => item.id === id)?.installed) throw new Error('这个词库已经安装。');
+    if (!['argos', 'hy-mt3', 'kokoro', 'multi-dictionaries'].includes(id) && this.list().find(item => item.id === id)?.installed) throw new Error('这个词库已经安装。');
     this.activeJob = id;
     this.progress({ id, phase: 'starting', message: '正在准备资源…' });
     try {
       return await this.installer.request('install', { resourceId: id, library: this.library, sourceFile,
-        dictionaryIds: id === 'multi-dictionaries' ? this.list().filter(item => !item.builtIn && (replace || !item.installed)).map(item => item.id) : undefined }, { timeout: 30 * 60_000 });
+        dictionaryIds: id === 'multi-dictionaries' ? this.list().filter(item => !item.builtIn && item.pack !== false && (replace || !item.installed)).map(item => item.id) : undefined }, { timeout: 30 * 60_000 });
     } catch (error) {
       this.progress({ id, phase: error.message.includes('取消') ? 'cancelled' : 'error', message: error.message });
       throw error;
@@ -141,6 +141,7 @@ class ResourceManager {
         try { fs.rmSync(path.join(this.library, id, staging)); } catch {}
       }
       if (id === 'multi-dictionaries') for (const item of this.catalog.dictionaries) {
+        if (item.pack === false) continue;
         try { fs.rmSync(path.join(this.library, item.id, 'dictionary.db.building')); } catch {}
       }
       try { fs.rmSync(path.join(this.library, 'cache', 'wiktionary-zh.jsonl.gz.part')); } catch {}
@@ -171,7 +172,7 @@ class ResourceManager {
   async uninstall(id) {
     this.invalidate();
     if (this.activeJob) throw new Error('请先暂停下载或安装。');
-    const ids = id === 'multi-dictionaries' ? this.catalog.dictionaries.map(item => item.id) : [id];
+    const ids = id === 'multi-dictionaries' ? this.catalog.dictionaries.filter(item => item.pack !== false).map(item => item.id) : [id];
     this.filesFor(id);
     await this.installer.stop();
     for (const resourceId of ids) {
@@ -183,7 +184,7 @@ class ResourceManager {
         if (path.dirname(target) !== folder) throw new Error('资源路径无效。');
         await fs.promises.rm(target, { recursive: true, force: true });
       }
-      for (const filename of ['metadata.json', 'ATTRIBUTION.txt', ...(resourceId === 'hy-mt2' ? [this.hySpec.filename] : ['dictionary.db'])]) {
+      for (const filename of ['metadata.json', 'ATTRIBUTION.txt', ...(resourceId === 'hy-mt3' ? [this.hySpec.filename] : ['dictionary.db'])]) {
         await fs.promises.rm(path.join(folder, filename), { force: true });
       }
     }

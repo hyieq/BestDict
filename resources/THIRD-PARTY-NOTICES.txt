@@ -53,15 +53,24 @@ They retain the Wiktionary CC-BY-SA / GFDL data licenses and attribution.
 Catalog details: dictionaries.json; installed resources contain ATTRIBUTION.txt.
 https://kaikki.org/dictionary/#copyright-and-license
 
-Hy-MT2-1.8B (optional official Q4_K_M GGUF model)
+Optional Chinese dictionary (Chinese → Chinese)
+Source: https://kaikki.org/dictionary/rawdata.html (Chinese edition)
+Wiktionary contributors; extracted using Wiktextract by Tatu Ylönen / Kaikki.org.
+Data retain the Wiktionary CC-BY-SA / GFDL licenses and attribution.
+Simplified headword folding uses a single-character map derived from OpenCC
+TSCharacters.txt (Apache-2.0, https://github.com/ByVoid/OpenCC); the license
+is preserved in licenses/opencc-LICENSE.txt. The dictionary database is NOT
+bundled or automatically downloaded.
+
+Hy-MT3-1.8B (optional official Q4_K_M GGUF model)
 Copyright Tencent. Apache License 2.0, separate from the app's MIT license.
-https://huggingface.co/tencent/Hy-MT2-1.8B
-https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF
+https://huggingface.co/tencent/Hy-MT3-1.8B
+https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF
 Full model terms are preserved in licenses/HY-MT-LICENSE.txt.
 The model weights are NOT bundled or automatically downloaded.
 Built with Tencent Hunyuan.
 
-llama.cpp (CPU inference runner, b11429)
+llama.cpp (CPU inference runner, b13000)
 https://github.com/ggml-org/llama.cpp
 MIT license; full notice: licenses/llama-cpp-LICENSE.txt.
 Official Windows CPU binary, distributed without code modifications.

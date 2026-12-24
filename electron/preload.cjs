@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('bestdict', {
     return () => ipcRenderer.removeListener('translation:partial', listener);
   },
   cancelTranslation: () => ipcRenderer.invoke('translation:cancel'),
+  classify: text => ipcRenderer.invoke('intent:classify', text),
   status: () => ipcRenderer.invoke('app:status'),
   checkForUpdates: () => ipcRenderer.invoke('updates:check'),
   openUpdatePage: target => ipcRenderer.invoke('updates:open', target),

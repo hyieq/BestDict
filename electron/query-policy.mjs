@@ -1,3 +1,28 @@
+// Hybrid intent routing, deterministic layer. It returns 'word' or 'sentence'
+// only when the shape of the text makes the answer obvious; null means the
+// caller should ask the local classifier (or fall back to lookup evidence).
+export function classifyQuick(text) {
+  const value = String(text || '').trim();
+  if (!value) return null;
+  if (/[\n。！？!?]/u.test(value)) return 'sentence';
+  if (/\./u.test(value) && value.split(/\s+/u).filter(Boolean).length >= 3) return 'sentence';
+  const han = value.replace(/[\s\p{P}]/gu, '');
+  if (/[\u3400-\u9fff]/u.test(han)) {
+    if (!/^[\u3400-\u9fff]+$/u.test(han)) return value.length > 12 ? 'sentence' : null;
+    // Pure Chinese: 1–2 characters are almost always a word; 3–8 characters
+    // (idioms, compounds, short clauses) need dictionary evidence or the model;
+    // 9+ characters read as a passage.
+    if (han.length <= 2) return 'word';
+    if (han.length >= 9) return 'sentence';
+    return null;
+  }
+  const words = value.split(/\s+/u).filter(Boolean);
+  if (words.length === 1) return 'word';
+  if (words.length >= 6) return 'sentence';
+  if (words.length >= 3 && /\b(?:am|is|are|was|were|have|has|had|will|would|can|could|should|please|do|does|did)\b/iu.test(value)) return 'sentence';
+  return null;
+}
+
 // Conservative routing: missing dictionary phrases should not start inference.
 export function isSentence(text) {
   if (/[\n。！？!?]/u.test(text)) return true;

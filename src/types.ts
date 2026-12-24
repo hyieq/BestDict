@@ -5,6 +5,7 @@ export interface Entry {
 export interface LookupResult { entries: Entry[]; exact: boolean; corrected: boolean; dictionaryId?: string }
 export type Direction = 'auto' | 'en-zh' | 'zh-en' | 'es-zh' | 'zh-es' | 'ja-zh' | 'zh-ja' | 'ko-zh' | 'zh-ko' | 'fr-zh' | 'zh-fr';
 export type Mode = 'auto' | 'dictionary' | 'translate';
+export type Intent = 'word' | 'sentence' | null;
 export interface AIStyle { id: string; name: string; prompt: string }
 export interface AIOptions { forceRefresh?: boolean; styleName?: string; stylePrompt?: string; polishPrompt?: string; previousText?: string }
 export interface Settings {
@@ -24,6 +25,7 @@ export interface Translation { text: string; direction: string; cached: boolean;
 export interface DictionaryInfo {
   id: string; name: string; languageName: string; languageCode: string; example: string;
   installed: boolean; builtIn: boolean; count: number; source: string; license: string; homepage: string;
+  pack?: boolean;
 }
 export interface ResourceProgress { id: string; phase: string; message: string; received?: number; total?: number; count?: number }
 export interface ResourceCatalog {
@@ -35,7 +37,7 @@ export interface ResourceCatalog {
 }
 export interface DownloadOptions { source?: string; urls?: string[] }
 export interface DownloadEntry {
-  id: string; title: string; bytes: number; ready: boolean; count?: number; supported?: boolean;
+  id: string; title: string; bytes: number; ready: boolean; count?: number; total?: number; supported?: boolean;
   license: string; homepage: string; files: string[]; partialBytes: number;
   sources: { id: string; name: string; urls: string[] }[];
 }
@@ -71,6 +73,7 @@ export interface DesktopAPI {
   translate(text: string, direction: Direction, requestId: number, options?: AIOptions): Promise<Translation>;
   onTranslationPartial(callback: (data: { requestId: number; text: string }) => void): () => void;
   cancelTranslation(): Promise<void>;
+  classify(text: string): Promise<Intent>;
   status(): Promise<Status>;
   checkForUpdates(): Promise<UpdateStatus>;
   openUpdatePage(target: 'release' | 'download'): Promise<void>;
@@ -86,7 +89,7 @@ export interface DesktopAPI {
   removeResource(id: string): Promise<boolean>;
   downloadResource(id: string): Promise<unknown>;
   importResource(id: string): Promise<unknown>;
-  copyDownloadLinks(id: 'argos' | 'hy-mt2' | 'kokoro'): Promise<number>;
+  copyDownloadLinks(id: 'argos' | 'hy-mt3' | 'kokoro'): Promise<number>;
   cancelDownload(): Promise<void>;
   openSource(id: string): Promise<void>;
   openTraySettings(): Promise<void>;

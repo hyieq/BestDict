@@ -29,16 +29,82 @@ after(() => { manager.cancel(); dictionary.stop(); /* Test artifacts stay in the
 test('one shared import builds all four language indexes and keeps unrelated files on removal', async () => {
   const library = path.join(temporary, 'pack');
   const pack = new ResourceManager({ assets: path.join(root, 'resources'), library, python, script, progress: () => {} });
+  const packed = () => pack.list().filter(item => !item.builtIn && item.pack !== false);
   await pack.install('multi-dictionaries', fixture);
-  assert.ok(pack.list().filter(item => !item.builtIn).every(item => item.installed));
+  assert.ok(packed().every(item => item.installed));
+  assert.equal(pack.list().find(item => item.id === 'wiktionary-zh-zh').installed, false, 'The Chinese dictionary is installed separately.');
   const invalid = path.join(temporary, 'partial-pack.jsonl');
   fs.writeFileSync(invalid, JSON.stringify({ word: 'hola', lang_code: 'es', senses: [{ glosses: ['你好'] }] }));
   await assert.rejects(pack.install('multi-dictionaries', invalid, { replace: true }), /没有所选语言/);
-  assert.ok(pack.list().filter(item => !item.builtIn).every(item => item.installed), 'Invalid replacement preserves existing indexes');
+  assert.ok(packed().every(item => item.installed), 'Invalid replacement preserves existing indexes');
   fs.writeFileSync(path.join(library, 'wiktionary-es-zh', 'keep.txt'), 'keep');
   await pack.uninstall('multi-dictionaries');
-  assert.ok(pack.list().filter(item => !item.builtIn).every(item => !item.installed));
+  assert.ok(packed().every(item => !item.installed));
   assert.equal(fs.readFileSync(path.join(library, 'wiktionary-es-zh', 'keep.txt'), 'utf8'), 'keep');
+});
+
+test('the Chinese dictionary indexes simplified headwords, merges senses and finds traditional queries', async () => {
+  const library = path.join(temporary, 'han');
+  const han = new ResourceManager({ assets: path.join(root, 'resources'), library, python, script, progress: () => {} });
+  const source = path.join(temporary, 'han.jsonl.gz');
+  fs.writeFileSync(source, gzipSync([
+    { word: '天然', lang_code: 'zh', pos: 'adj', senses: [{ glosses: ['本然，天生如此'], examples: [{ text: '天然雜質', tags: ['Traditional-Chinese'] }, { text: '天然杂质', tags: ['Simplified-Chinese'] }, { text: '天然種植。', tags: ['Traditional-Chinese'] }] }],
+      sounds: [{ zh_pron: 'tiānrán', tags: ['Mandarin', 'Pinyin'] }, { zh_pron: 'ㄊㄧㄢ ㄖㄢˊ', tags: ['Mandarin', 'Bopomofo'] }, { zh_pron: 'tin¹ jin⁴', tags: ['Cantonese', 'Jyutping'] }] },
+    { word: '學習', lang_code: 'zh', pos: 'verb', senses: [{ glosses: ['獲得知識或技能；研習，鑽研'] }, { glosses: ['效法、模仿某人的行為'] }],
+      forms: [{ form: '学习', tags: ['Simplified-Chinese'] }], translations: [{ lang_code: 'en', word: 'study' }],
+      sounds: [{ zh_pron: 'xuéxí', tags: ['Mandarin', 'Standard-Chinese', 'Pinyin'] }, { zh_pron: 'ㄒㄩㄝˊ ㄒㄧˊ', tags: ['Mandarin', 'Standard-Chinese', 'Bopomofo'] }] },
+    { word: '學習', lang_code: 'zh', pos: 'noun', senses: [{ glosses: ['在某一部門實習的官員或侍從'], tags: ['historical'] }] },
+    { word: '天氣', lang_code: 'zh', pos: 'unknown', senses: [{ tags: ['no-gloss'] }], forms: [{ form: '天气', tags: ['Simplified-Chinese'] }],
+      translations: [{ lang_code: 'en', word: 'weather' }, { lang_code: 'fr', word: 'temps' }] },
+    { word: '红', lang_code: 'zh', pos: 'unknown', senses: [{ glosses: ['__NOTITLECONVERT__\n 關於「红」的發音和釋義，請見「紅」。'] }], translations: [{ lang_code: 'en', word: 'red' }] },
+    { word: '紅', lang_code: 'zh', pos: 'unknown', senses: [{ tags: ['no-gloss'] }], translations: [{ lang_code: 'en', word: 'red' }, { lang_code: 'en', word: 'vermillion' }] },
+    { word: '词条', lang_code: 'zh', pos: 'noun', senses: [{ glosses: ['本詞語需要釋義。請協助添加，並移除{{rfdef}}模板。'] }] },
+    { word: '詞', lang_code: 'zh', pos: 'soft-redirect', redirects: ['辭'] },
+    { word: 'hola', lang_code: 'es', pos: 'intj', senses: [{ glosses: ['你好'] }] },
+  ].map(row => JSON.stringify(row)).join('\n')));
+  const progress = [];
+  const recorder = new ResourceManager({ assets: path.join(root, 'resources'), library, python, script, progress: e => progress.push(e) });
+  const wrongLanguage = path.join(temporary, 'bad-han.jsonl');
+  fs.writeFileSync(wrongLanguage, JSON.stringify({ word: 'hola', lang_code: 'es', pos: 'intj', senses: [{ glosses: ['你好'] }] }));
+  try {
+    await assert.rejects(recorder.install('wiktionary-zh-zh', wrongLanguage), /没有所选语言/);
+    assert.equal(recorder.list().find(item => item.id === 'wiktionary-zh-zh').installed, false);
+    assert.equal(fs.existsSync(path.join(library, 'wiktionary-zh-zh/dictionary.db.building')), false);
+    await recorder.install('wiktionary-zh-zh', source);
+    assert.equal(recorder.list().find(item => item.id === 'wiktionary-zh-zh').installed, true);
+    assert.ok(progress.some(event => event.phase === 'complete' && /汉语词典已安装/.test(event.message)));
+    const read = async text => (await dictionary.request('lookup', { text, database: recorder.database('wiktionary-zh-zh') }));
+    const natural = await read('天然');
+    assert.equal(natural.entries[0].word, '天然');
+    assert.equal(natural.entries[0].phonetic, 'tiānrán');
+    assert.match(natural.entries[0].translation, /adj\. 本然，天生如此/);
+    assert.ok(natural.entries[0].definition.includes('注音：ㄊㄧㄢ ㄖㄢˊ'));
+    assert.ok(natural.entries[0].definition.includes('例：天然杂质'));
+    assert.ok(natural.entries[0].definition.includes('例：天然种植'));
+    assert.equal(natural.exact, true);
+    assert.equal(natural.literal, true);
+    const study = await read('学习');
+    assert.equal(study.entries[0].word, '学习');
+    assert.equal(study.entries[0].phonetic, 'xuéxí');
+    assert.match(study.entries[0].translation, /v\. 获得知识或技能/);
+    assert.match(study.entries[0].translation, /v\. 效法/);
+    assert.match(study.entries[0].translation, /\n.*n\. 在某一部门实习的官员或侍从/);
+    assert.equal(study.entries[0].definition.split('注音：')[1].split('\n')[0], 'ㄒㄩㄝˊ ㄒㄧˊ');
+    assert.ok(study.entries[0].definition.includes('英：study'));
+    assert.equal((await read('學習')).entries[0].word, '学习', 'Traditional queries resolve to the simplified headword.');
+    const weather = await read('天气');
+    assert.equal(weather.entries[0].word, '天气');
+    assert.equal(weather.entries[0].translation, '英：weather');
+    assert.equal((await read('天氣')).entries[0].word, '天气');
+    const red = await read('红');
+    assert.equal(red.entries[0].word, '红');
+    assert.equal(red.entries[0].translation, '英：red；vermillion');
+    assert.equal(red.entries[0].definition, '', 'No-gloss entries carry their English equivalents in the translation column.');
+    assert.equal((await read('词条')).entries.length, 0, 'Placeholder-only entries without English equivalents are dropped.');
+    assert.equal((await read('詞')).entries.length, 0, 'Redirect rows are not indexed as headwords.');
+    assert.equal((await read('hola')).entries.length, 0, 'Other languages are excluded from the Chinese index.');
+    assert.ok(fs.readFileSync(path.join(library, 'wiktionary-zh-zh', 'ATTRIBUTION.txt'), 'utf8').includes('Wiktionary contributors'));
+  } finally { recorder.cancel(); }
 });
 
 test('optional dictionaries start uninstalled; imports select the right language and normalize Unicode', async () => {
@@ -46,7 +112,7 @@ test('optional dictionaries start uninstalled; imports select the right language
   assert.equal(manager.argosStatus().ready, false);
   assert.equal(manager.hyStatus().ready, false);
   assert.deepEqual(manager.downloadLinks('argos'), manager.argosSpec.packages.map(p => p.url));
-  assert.deepEqual(manager.downloadLinks('hy-mt2'), [manager.hySpec.url]);
+  assert.deepEqual(manager.downloadLinks('hy-mt3'), [manager.hySpec.url]);
   assert.throws(() => manager.downloadLinks('unknown'), /无效/);
   await assert.rejects(manager.install('not-a-dictionary', fixture), /无效/);
   const cases = [
@@ -78,7 +144,7 @@ test('wrong-language and malformed imports never mark a dictionary installed', a
   fs.writeFileSync(bad, '{malformed');
   await assert.rejects(isolated.install('wiktionary-fr-zh', bad));
   assert.equal(isolated.list().find(item => item.id === 'wiktionary-fr-zh').installed, false);
-  await assert.rejects(isolated.install('hy-mt2', bad), /官方/);
+  await assert.rejects(isolated.install('hy-mt3', bad), /官方/);
   assert.equal(isolated.hyStatus().ready, false);
   isolated.cancel();
 });

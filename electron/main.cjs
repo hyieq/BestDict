@@ -19,6 +19,7 @@ const { UpdateService } = require('./updates.cjs');
 const { ShortcutManager } = require('./shortcuts.cjs');
 const { defaultShortcuts, migrateShortcuts, normalizeShortcut, formatShortcut } = require('./shortcut-policy.mjs');
 const english = require('./locales/en.json');
+const HAN_DICTIONARY = 'wiktionary-zh-zh';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'bestdict', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 const testing = process.env.BESTDICT_TEST === '1';
@@ -253,7 +254,7 @@ function rememberBounds() {
 
 function activateFirstTranslation(id) {
   if (settings.translationEngine !== 'none' || settings.sentenceConfigured || settings.argosConfigured) return;
-  const engine = id === 'argos' && resources.argosStatus().ready ? 'argos' : id === 'hy-mt2' && resources.hyStatus().ready ? 'hy' : null;
+  const engine = id === 'argos' && resources.argosStatus().ready ? 'argos' : id === 'hy-mt3' && resources.hyStatus().ready ? 'hy' : null;
   if (engine) {
     saveSettings({ ...settings, translationEngine: engine, argosConfigured: true, sentenceConfigured: true });
     capture?.publish({ engines: capture.engines() });
@@ -318,7 +319,15 @@ function setupIPC() {
     if (translator.pending.size) translator.stop();
     return translator.request('translate', { text, direction: route }).then(result => ({ ...result, engine: 'Argos Translate' }));
   });
-  handle('translation:cancel', () => { if (translator.pending.size) translator.stop(); hy.cancel(); });
+  handle('translation:cancel', () => { if (translator.pending.size) translator.stop(); hy.cancel(); hy.cancelClassification(); });
+  // Hybrid intent routing: only asked when deterministic rules and dictionary
+  // evidence leave the word/sentence question open. Never throws to the UI.
+  handle('intent:classify', async text => {
+    validateText(text, 100);
+    if (settings.translationEngine !== 'hy' || !resources.hyStatus().ready) return null;
+    try { return await hy.classify(text); }
+    catch { return null; }
+  });
   handle('clipboard:copy', text => { clipboard.writeText(validateText(text, 20000)); return true; });
   handle('settings:get', publicSettings);
   handle('settings:set', changes => {
@@ -412,11 +421,15 @@ function setupIPC() {
   handle('resources:list', () => ({ dictionaries: resources.list(), argos: resources.argosStatus(), hy: resources.hyStatus(), kokoro: resources.kokoroStatus(), progress: resources.latestProgress }));
   handle('downloads:list', () => {
     const dictionaries = resources.list().filter(item => !item.builtIn);
+    const packed = dictionaries.filter(item => item.pack !== false);
+    const han = dictionaries.find(item => item.id === HAN_DICTIONARY);
     const entries = [
-      { id: 'multi-dictionaries', title: '多语言词库', ready: dictionaries.every(item => item.installed), bytes: resources.catalog.source.downloadBytesEstimate,
-        count: dictionaries.filter(item => item.installed).length, license: resources.catalog.source.license, homepage: resources.catalog.source.homepage },
+      { id: 'multi-dictionaries', title: '多语言词库', ready: packed.length > 0 && packed.every(item => item.installed), bytes: resources.catalog.source.downloadBytesEstimate,
+        count: packed.filter(item => item.installed).length, total: packed.length, license: resources.catalog.source.license, homepage: resources.catalog.source.homepage },
+      { id: HAN_DICTIONARY, title: '汉语词典', ready: !!han?.installed, count: han?.count || 0, bytes: resources.catalog.source.downloadBytesEstimate,
+        license: resources.catalog.source.license, homepage: resources.catalog.source.homepage },
       { id: 'argos', title: '基础句子翻译', ...resources.argosStatus() },
-      { id: 'hy-mt2', title: '混元 AI 翻译', ...resources.hyStatus() },
+      { id: 'hy-mt3', title: '混元 AI 翻译', ...resources.hyStatus() },
       { id: 'kokoro', title: '中英离线发音', ...resources.kokoroStatus() },
       { id: 'ocr', title: '截图识别模型', ...ocr.status(), license: ocr.spec.license, homepage: ocr.spec.homepage },
     ].map(entry => {
@@ -451,18 +464,21 @@ function setupIPC() {
     if (downloads.active || resources.activeJob || ocr.controller) throw new Error('请先暂停下载或安装。');
     if (id === 'ocr') { capture.cancelWork(); await ocr.uninstall(); }
     else {
-      if (id === 'hy-mt2') hy.stop();
+      if (id === 'hy-mt3') hy.stop();
       if (id === 'argos') translator.stop();
-      if ((id === 'argos' && settings.translationEngine === 'argos') || (id === 'hy-mt2' && settings.translationEngine === 'hy')) {
+      if ((id === 'argos' && settings.translationEngine === 'argos') || (id === 'hy-mt3' && settings.translationEngine === 'hy')) {
         capture?.cancelWork();
         saveSettings({ ...settings, translationEngine: 'none', argosConfigured: true, sentenceConfigured: true });
         capture?.publish({ engines: capture.engines() });
       }
       if (id === 'kokoro') { await speech.suspend(); speechSessions.current = null; stopSpeechPlayers();
         if (settings.speech.engine === 'kokoro') saveSettings({ ...settings, speech: { ...settings.speech, engine: 'auto' } }); }
-      if (id === 'multi-dictionaries') {
+      const removedDictionaries = id === 'multi-dictionaries'
+        ? resources.catalog.dictionaries.filter(item => item.pack !== false).map(item => item.id)
+        : id === HAN_DICTIONARY ? [id] : [];
+      if (removedDictionaries.length) {
         await dictionary.stop();
-        if (settings.dictionaryId !== 'ecdict') saveSettings({ ...settings, dictionaryId: 'ecdict' });
+        if (removedDictionaries.includes(settings.dictionaryId)) saveSettings({ ...settings, dictionaryId: 'ecdict' });
       }
       try { await resources.uninstall(id); }
       finally { if (id === 'kokoro') { speech.suspended = false; updateSpeechStandby(); } }
@@ -471,7 +487,7 @@ function setupIPC() {
     return true;
   });
   async function installResource(id, source) {
-    if (id === 'hy-mt2') hy.stop();
+    if (id === 'hy-mt3') hy.stop();
     if (id === 'argos') translator.stop();
     if (id === 'kokoro') {
       if (speech.suspended) throw new Error('已有资源正在安装，请等待完成或取消。');
@@ -492,11 +508,11 @@ function setupIPC() {
   });
   handle('resources:import', async id => {
     if (downloads.active) throw new Error('请先暂停下载或安装。');
-    if (!['argos', 'hy-mt2', 'kokoro', 'multi-dictionaries', 'ocr'].includes(id) && !resources.catalog.dictionaries.some(item => item.id === id)) throw new Error('未知资源。');
+    if (!['argos', 'hy-mt3', 'kokoro', 'multi-dictionaries', 'ocr'].includes(id) && !resources.catalog.dictionaries.some(item => item.id === id)) throw new Error('未知资源。');
     const isArgos = id === 'argos';
-    const selected = await dialog.showOpenDialog(window, { title: nativeText(isArgos ? '同时选择中英两个 Argos 模型包' : id === 'kokoro' ? '导入官方 Kokoro INT8 中英语音包' : id === 'hy-mt2' ? '导入官方 Hy-MT2 Q4_K_M 模型' : '导入中文版 Wiktextract 数据'),
+    const selected = await dialog.showOpenDialog(window, { title: nativeText(isArgos ? '同时选择中英两个 Argos 模型包' : id === 'kokoro' ? '导入官方 Kokoro INT8 中英语音包' : id === 'hy-mt3' ? '导入官方 Hy-MT3 Q4_K_M 模型' : '导入中文版 Wiktextract 数据'),
       properties: isArgos || id === 'ocr' ? ['openFile', 'multiSelections'] : ['openFile'],
-      filters: id === 'ocr' ? [{ name: 'OCR ONNX', extensions: ['onnx'] }] : isArgos ? [{ name: 'Argos model', extensions: ['argosmodel'] }] : id === 'kokoro' ? [{ name: 'Kokoro INT8', extensions: ['bz2'] }] : id === 'hy-mt2' ? [{ name: nativeText('GGUF 模型'), extensions: ['gguf'] }] : [{ name: 'Wiktextract JSONL', extensions: ['gz', 'jsonl', 'json'] }] });
+      filters: id === 'ocr' ? [{ name: 'OCR ONNX', extensions: ['onnx'] }] : isArgos ? [{ name: 'Argos model', extensions: ['argosmodel'] }] : id === 'kokoro' ? [{ name: 'Kokoro INT8', extensions: ['bz2'] }] : id === 'hy-mt3' ? [{ name: nativeText('GGUF 模型'), extensions: ['gguf'] }] : [{ name: 'Wiktextract JSONL', extensions: ['gz', 'jsonl', 'json'] }] });
     if (selected.canceled) return null;
     if (isArgos && selected.filePaths.length !== 2) throw new Error('请同时选择中英两个方向的 .argosmodel 文件。');
     if (id === 'ocr') { capture.cancelWork(); return ocr.import(selected.filePaths); }
@@ -504,7 +520,7 @@ function setupIPC() {
   });
   handle('resources:source', id => {
     if (id === 'github') return shell.openExternal('https://github.com/hyieq/BestDict');
-    const url = id === 'ocr' ? ocr.spec.homepage : id === 'multi-dictionaries' ? resources.catalog.source.homepage : id === 'kokoro' ? resources.kokoroSpec.homepage : id === 'argos' ? resources.argosSpec.homepage : id === 'hy-mt2' ? resources.hySpec.homepage : id === 'hy-license' ? resources.hySpec.licenseUrl : resources.list().find(item => item.id === id)?.homepage;
+    const url = id === 'ocr' ? ocr.spec.homepage : id === 'multi-dictionaries' ? resources.catalog.source.homepage : id === 'kokoro' ? resources.kokoroSpec.homepage : id === 'argos' ? resources.argosSpec.homepage : id === 'hy-mt3' ? resources.hySpec.homepage : id === 'hy-license' ? resources.hySpec.licenseUrl : resources.list().find(item => item.id === id)?.homepage;
     if (!url) throw new Error('无效的来源。');
     return shell.openExternal(url);
   });
@@ -583,13 +599,13 @@ else {
       },
     });
     downloads = new ResourceQueue({ library: resources.library,
-      known: id => ['multi-dictionaries', 'argos', 'hy-mt2', 'kokoro', 'ocr'].includes(id),
+      known: id => ['multi-dictionaries', HAN_DICTIONARY, 'argos', 'hy-mt3', 'kokoro', 'ocr'].includes(id),
       cancel: id => id === 'ocr' ? ocr.cancelDownload() : resources.cancel(),
       run: async (id, options, signal) => {
         if (id === 'ocr') return ocr.install(options, { signal, onProgress: event => downloads.update(event) });
         const source = await resources.download(id, options, signal);
         signal.throwIfAborted();
-        if (id === 'hy-mt2') hy.stop();
+        if (id === 'hy-mt3') hy.stop();
         if (id === 'argos') translator.stop();
         if (id === 'kokoro') { await speech.suspend(); speechSessions.current = null; stopSpeechPlayers(); }
         try {

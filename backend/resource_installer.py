@@ -2,6 +2,7 @@
 import gzip
 import hashlib
 import json
+import re
 import shutil
 import sqlite3
 import time
@@ -240,6 +241,228 @@ def install_dictionary_pack(assets, library, resource_ids, emit, source_file=Non
             state['temp'].unlink(missing_ok=True)
 
 
+HAN_DICTIONARY_ID = 'wiktionary-zh-zh'
+HAN_POSITIONS = {
+    'noun': 'n.', 'verb': 'v.', 'adj': 'adj.', 'adv': 'adv.', 'pron': 'pron.', 'prep': 'prep.',
+    'conj': 'conj.', 'intj': 'int.', 'num': 'num.', 'classifier': 'clf.', 'phrase': 'phr.',
+    'proverb': 'prov.', 'name': 'name.', 'character': 'char.', 'particle': 'part.', 'suffix': 'suff.',
+    'prefix': 'pref.', 'symbol': 'sym.', 'romanization': 'rom.', 'det': 'det.', 'postp': 'postp.',
+    'interfix': 'inter.', 'punct': 'punct.',
+}
+
+
+def simplifier(assets):
+    """Single-character traditional → simplified table from OpenCC TSCharacters."""
+    table = {}
+    path = assets / 'opencc-tscharacters.txt'
+    if path.exists():
+        for line in path.read_text(encoding='utf-8').splitlines():
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split('\t')
+            if len(parts) == 2 and len(parts[0]) == 1 and parts[1]:
+                table[parts[0]] = parts[1]
+    return lambda text: ''.join(table.get(char, char) for char in str(text))
+
+
+def clean_gloss(value, simplify):
+    text = str(value or '').strip()
+    if not text or text.startswith('__NOTITLECONVERT__'):
+        return ''
+    if any(marker in text for marker in ('需要釋義', '需要翻譯', '需要释义', '需要翻译', '{{rfdef}}')):
+        return ''
+    text = re.sub(r'\{\{[^{}]*\}\}', '', text)
+    text = re.sub(r'\[\[([^\]|]+)\|([^\]]+)\]\]', r'\2', text)
+    text = re.sub(r'\[\[([^\]]+)\]\]', r'\1', text)
+    text = simplify(text).strip(' ；;，,、')
+    if not text or '{{' in text or '[[' in text or '__NOTITLECONVERT__' in text:
+        return ''
+    return text
+
+
+def merge_line(lines, prefix, additions, separator, position):
+    index = next((i for i, line in enumerate(lines) if line.startswith(prefix)), None)
+    values = [value for value in lines[index][len(prefix):].split(separator) if value] if index is not None else []
+    for addition in additions:
+        for value in str(addition).split(separator):
+            value = value.strip()
+            if value and value not in values:
+                values.append(value)
+    if not values:
+        return lines
+    text = prefix + separator.join(values)
+    if index is None:
+        lines.insert(min(position, len(lines)), text)
+    else:
+        lines[index] = text
+    return lines
+
+
+def merge_definition(existing, bopomofo, english, examples):
+    lines = [line for line in (existing or '').split('\n') if line]
+    if isinstance(bopomofo, str):
+        bopomofo = [bopomofo] if bopomofo else []
+    if bopomofo:
+        lines = merge_line(lines, '注音：', bopomofo, ' / ', 0)
+    if english:
+        lines = merge_line(lines, '英：', english, '；', 1)
+    for example in examples:
+        if example not in lines and sum(1 for line in lines if line.startswith('例：')) < 6:
+            lines.append(example)
+    return '\n'.join(lines)
+
+
+def merge_lines(existing, additions):
+    lines = [line for line in (existing or '').split('\n') if line]
+    for addition in additions:
+        if addition and addition not in lines:
+            lines.append(addition)
+    return '\n'.join(lines)
+
+
+def install_han_dictionary(assets, library, emit, source_file=None):
+    """Index the shared zh Wiktextract extract by simplified headword for Chinese → Chinese lookup."""
+    resource_id = HAN_DICTIONARY_ID
+    catalog = json.loads((assets / 'dictionaries.json').read_text(encoding='utf-8'))
+    spec = next((item for item in catalog['dictionaries'] if item['id'] == resource_id), None)
+    if not spec:
+        raise ValueError('未知词库。')
+    source = catalog['source']
+    raw = Path(source_file) if source_file else library / 'cache' / 'wiktionary-zh.jsonl.gz'
+    if not raw.exists():
+        fetch(source['url'], raw, emit, resource_id, source['downloadBytesEstimate'])
+    simplify = simplifier(assets)
+    folder = library / resource_id
+    folder.mkdir(parents=True, exist_ok=True)
+    output = folder / 'dictionary.db'
+    temp = folder / 'dictionary.db.building'
+    temp.unlink(missing_ok=True)
+    conn = sqlite3.connect(temp)
+    conn.executescript('''PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
+      CREATE TABLE entries(id INTEGER PRIMARY KEY, word TEXT NOT NULL UNIQUE,
+        normalized TEXT NOT NULL, phonetic TEXT, translation TEXT, definition TEXT,
+        exchange TEXT, tags TEXT, rank INTEGER NOT NULL);
+      CREATE TABLE aliases(normalized TEXT, entry_id INTEGER, UNIQUE(normalized, entry_id));
+      CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT);
+    ''')
+    created = 0
+    last_emit = 0
+    try:
+        opener = gzip.open if raw.suffix == '.gz' else open
+        with opener(raw, 'rt', encoding='utf-8-sig') as stream:
+            for line in stream:
+                if '"lang_code": "zh"' not in line and '"lang_code":"zh"' not in line:
+                    continue
+                row = json.loads(line)
+                if row.get('lang_code') != 'zh' or row.get('pos') in ('soft-redirect', 'hard-redirect'):
+                    continue
+                word = str(row.get('word', '')).strip()
+                if not word or len(word) > 100:
+                    continue
+                headword = simplify(word)
+                normalized = normalize(headword)
+                if not normalized:
+                    continue
+                pos = HAN_POSITIONS.get(row.get('pos'), '')
+                glosses = []
+                examples = []
+                english = []
+                for sense in row.get('senses', []) or []:
+                    for value in sense.get('glosses') or sense.get('raw_glosses') or []:
+                        cleaned = clean_gloss(value, simplify)
+                        if cleaned:
+                            glosses.append((pos + ' ' + cleaned).strip())
+                    for example in sense.get('examples', []) or []:
+                        if not isinstance(example, dict):
+                            continue
+                        text_value = str(example.get('text') or '').strip()
+                        if not text_value:
+                            continue
+                        tags = set(example.get('tags') or [])
+                        if 'Traditional-Chinese' in tags and 'Simplified-Chinese' not in tags:
+                            text_value = simplify(text_value)
+                        roman = str(example.get('roman') or '').strip()
+                        examples.append('例：' + text_value + (f'（{roman}）' if roman else ''))
+                for item in row.get('translations', []) or []:
+                    if isinstance(item, dict) and item.get('lang_code') == 'en':
+                        value = str(item.get('word') or '').strip()
+                        if value and value not in english:
+                            english.append(value)
+                pinyin, bopomofo = [], []
+                for sound in row.get('sounds', []) or []:
+                    if not isinstance(sound, dict):
+                        continue
+                    tags = set(sound.get('tags') or [])
+                    value = str(sound.get('zh_pron') or '').strip()
+                    if not value or 'Mandarin' not in tags:
+                        continue
+                    if tags & {'Chengdu', 'Sichuanese', 'Dongan', 'Erhua', 'toneless-final-syllable-variant', 'Taishanese', 'Cantonese'}:
+                        continue
+                    if 'Pinyin' in tags:
+                        pinyin.append((('Standard-Chinese' in tags), value))
+                    elif 'Bopomofo' in tags:
+                        bopomofo.append((('Standard-Chinese' in tags), value))
+                pinyin = list(dict.fromkeys([value for standard, value in pinyin if standard] + [value for standard, value in pinyin if not standard]))
+                bopomofo = list(dict.fromkeys([value for standard, value in bopomofo if standard] + [value for standard, value in bopomofo if not standard]))
+                glosses = list(dict.fromkeys(glosses))
+                examples = list(dict.fromkeys(examples))
+                previous = conn.execute('SELECT id, phonetic, translation, definition FROM entries WHERE word=?', (headword,)).fetchone()
+                if previous:
+                    entry_id, old_phonetic, old_translation, old_definition = previous
+                    phonetic = ' / '.join(dict.fromkeys([value for value in (old_phonetic or '').split(' / ') if value] + pinyin))
+                    translation = merge_lines(old_translation, glosses)
+                    definition = merge_definition(old_definition, bopomofo, english, examples)
+                    if (phonetic, translation, definition) != (old_phonetic, old_translation, old_definition):
+                        conn.execute('UPDATE entries SET phonetic=?,translation=?,definition=? WHERE id=?', (phonetic, translation, definition, entry_id))
+                else:
+                    entry_id = conn.execute('INSERT INTO entries(word,normalized,phonetic,translation,definition,exchange,tags,rank) VALUES(?,?,?,?,?,?,?,?)',
+                        (headword, normalized, ' / '.join(pinyin), '\n'.join(glosses),
+                         merge_definition('', bopomofo, english, examples), '', '', 999999)).lastrowid
+                    created += 1
+                aliases = {normalize(word)}
+                for form in row.get('forms', []) or []:
+                    if isinstance(form, dict):
+                        value = str(form.get('form') or '').strip()
+                        if value and len(value) <= 100:
+                            aliases.add(normalize(value))
+                            aliases.add(normalize(simplify(value)))
+                aliases.discard(normalized)
+                for alias in aliases:
+                    if alias:
+                        conn.execute('INSERT OR IGNORE INTO aliases VALUES(?,?)', (alias, entry_id))
+                if time.monotonic() - last_emit > .4:
+                    emit({'id': resource_id, 'phase': 'indexing', 'count': created, 'message': f'正在建立索引 · {created:,} 词条'})
+                    last_emit = time.monotonic()
+        # Entries without Chinese definitions fall back to their English equivalents.
+        for entry_id, definition in conn.execute("SELECT id, definition FROM entries WHERE translation=''").fetchall():
+            lines = [line for line in (definition or '').split('\n') if line]
+            english_line = next((line for line in lines if line.startswith('英：')), '')
+            if not english_line:
+                conn.execute('DELETE FROM entries WHERE id=?', (entry_id,))
+                continue
+            conn.execute('UPDATE entries SET translation=?, definition=? WHERE id=?',
+                (english_line, '\n'.join(line for line in lines if not line.startswith('英：')), entry_id))
+        conn.execute('DELETE FROM aliases WHERE entry_id NOT IN (SELECT id FROM entries)')
+        count = conn.execute('SELECT COUNT(*) FROM entries').fetchone()[0]
+        if count == 0:
+            raise ValueError('文件没有所选语言的有效词条，请导入中文版 Wiktextract JSONL 数据。')
+        conn.executescript('CREATE INDEX idx_normalized ON entries(normalized);')
+        metadata = {**spec, 'source': source['name'], 'license': source['license'], 'licenseUrl': source['licenseUrl'],
+                    'homepage': source['homepage'], 'sourceUrl': source['url'], 'attribution': source['attribution'],
+                    'count': count, 'format': 'bestdict-sqlite-v1', 'installedAt': time.strftime('%Y-%m-%d'), 'sha256': checksum(raw)}
+        conn.executemany('INSERT INTO metadata VALUES(?,?)', [('count', str(count)), ('source', source['name']), ('languageCode', spec['languageCode'])])
+        conn.commit()
+        conn.close()
+        temp.replace(output)
+        (folder / 'metadata.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding='utf-8')
+        (folder / 'ATTRIBUTION.txt').write_text(source['attribution'] + '\n' + source['license'] + '\n' + source['licenseUrl'] + '\n' + source['url'], encoding='utf-8')
+        emit({'id': resource_id, 'phase': 'complete', 'count': count, 'message': '汉语词典已安装，可以选择使用。'})
+        return metadata
+    finally:
+        conn.close()
+        temp.unlink(missing_ok=True)
+
+
 def install_kokoro(assets, library, emit, source_file=None):
     import tarfile
     spec = json.loads((assets / 'kokoro-model.json').read_text(encoding='utf-8'))
@@ -302,16 +525,16 @@ def install_kokoro(assets, library, emit, source_file=None):
 
 def install_hy(assets, library, emit, source_file=None):
     spec = json.loads((assets / 'hy-model.json').read_text(encoding='utf-8'))
-    folder = library / 'hy-mt2'
+    folder = library / 'hy-mt3'
     folder.mkdir(parents=True, exist_ok=True)
     output = folder / spec['filename']
     temporary = folder / (spec['filename'] + '.incoming')
-    resource_id = 'hy-mt2'
+    resource_id = 'hy-mt3'
     try:
         if source_file:
             source = Path(source_file)
             if source.stat().st_size != spec['bytes']:
-                raise ValueError('请选择官方 Hy-MT2-1.8B-Q4_K_M.gguf 文件。')
+                raise ValueError('请选择官方 Hy-MT3-1.8B-Q4_K_M.gguf 文件。')
             emit({'id': resource_id, 'phase': 'verifying', 'message': '正在校验本地模型…'})
             shutil.copyfile(source, temporary)
         else:
@@ -322,7 +545,7 @@ def install_hy(assets, library, emit, source_file=None):
         temporary.replace(output)
         shutil.copy2(assets / 'licenses' / 'HY-MT-LICENSE.txt', folder / 'LICENSE.txt')
         (folder / 'metadata.json').write_text(json.dumps({'sha256': spec['sha256'], 'revision': spec['revision'], 'filename': spec['filename']}, indent=2), encoding='utf-8')
-        emit({'id': resource_id, 'phase': 'complete', 'message': 'Hy-MT2 已就绪，可切换使用。'})
+        emit({'id': resource_id, 'phase': 'complete', 'message': 'Hy-MT3 已就绪，可切换使用。'})
         return {'ready': True}
     finally:
         temporary.unlink(missing_ok=True)

@@ -21,7 +21,7 @@ test('uninstalled HY model gives an actionable error without starting a process'
   hy.stop();
 });
 
-const model = path.resolve(process.env.BESTDICT_TEST_HY_MODEL || '.cache/validation-library/hy-mt2/Hy-MT2-1.8B-Q4_K_M.gguf');
+const model = path.resolve(process.env.BESTDICT_TEST_HY_MODEL || '.cache/validation-library/hy-mt3/Hy-MT3-1.8B-Q4_K_M.gguf');
 test('real MT2 styles and polishing preserve the report deadline', { skip: process.env.BESTDICT_REAL_ASSETS !== '1' || !fs.existsSync(model), timeout: 120000 }, async () => {
   const { defaultStyles } = require('../electron/ai-options.cjs');
   const hy = new HyTranslator({ executable: path.resolve('runtime/llama/llama-server.exe'), modelFile: () => model, isReady: () => true });
@@ -81,4 +81,33 @@ test('real MT2 keeps the requested language for every preset, auto/explicit rout
       console.log(JSON.stringify({ style: style.name, english: translated.text, polished: polished.text, chinese: reversed.text, notice: translated.notice }));
     }
   } finally { hy.stop(); }
+});
+
+test('intent classification parses a single-letter reply and aborts stale requests', async () => {
+  const hy = new HyTranslator({ executable: 'unused', modelFile: () => 'unused', isReady: () => true });
+  const seen = [];
+  let mode = 'W';
+  hy.start = async () => { hy.url = 'http://127.0.0.1:1'; hy.key = 'k'; };
+  global.fetch = async (_url, options) => {
+    const prompt = JSON.parse(options.body).messages[0].content;
+    seen.push(prompt);
+    if (prompt.includes('慢请求')) {
+      await new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('请求已取消')), { once: true }));
+    }
+    return { ok: true, json: async () => ({ choices: [{ message: { content: prompt.includes('新请求') ? 'W' : mode } }] }) };
+  };
+  try {
+    assert.equal(await hy.classify('天然'), 'word');
+    mode = 'S';
+    assert.equal(await hy.classify('今天天气很好，我们一起去公园散步吧。'), 'sentence');
+    mode = 'maybe';
+    assert.equal(await hy.classify('??'), null, 'Unexpected replies fall back to null.');
+    assert.match(seen[0], /输入：天然/);
+    const first = hy.classify('慢请求');
+    const second = hy.classify('新请求');
+    assert.equal(await first, null, 'A superseded classification is aborted.');
+    assert.equal(await second, 'word');
+    hy.stop();
+    assert.equal(await hy.classify('天然'), null, 'Stopped model reports no answer instead of throwing.');
+  } finally { delete global.fetch; }
 });

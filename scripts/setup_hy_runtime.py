@@ -16,18 +16,18 @@ architecture = {'arm64': 'arm64', 'x86_64': 'x64'}.get(platform.machine()) if ma
 if mac and not architecture:
     raise RuntimeError('macOS runtime preparation requires Intel or Apple Silicon.')
 mac_checksums = {
-    'arm64': '740288ec6887be94280a5dfa25b5e23a78285cab104519e6c7e218904ee82459',
-    'x64': '29ac3ea02be6bd143e824973f2cc5fa74bc4094393a9eaab0ff6814f19dd8522',
+    'arm64': '45beee869ac4b17626406e58dfc8bc94935aabe34551b235fd1fbf3f67e6fca2',
+    'x64': 'bfb6da6661087f965e53f23b3de8819f4a0bc64e4181c18da30160a2cad8af6e',
 }
-url = f'https://github.com/ggml-org/llama.cpp/releases/download/b11429/llama-b11429-bin-macos-{architecture}.tar.gz' if mac else model['runtimeUrl']
+url = f'https://github.com/ggml-org/llama.cpp/releases/download/b13000/llama-b13000-bin-macos-{architecture}.tar.gz' if mac else model['runtimeUrl']
 checksum = mac_checksums[architecture] if mac else model['runtimeSha256']
-archive = download(f'llama-b11429-macos-{architecture}.tar.gz' if mac else 'llama-cpu-b11429.zip', url)
+archive = download(f'llama-b13000-macos-{architecture}.tar.gz' if mac else 'llama-cpu-b13000.zip', url)
 if hashlib.sha256(archive.read_bytes()).hexdigest() != checksum:
     raise RuntimeError('llama.cpp checksum mismatch')
 dest = root / 'runtime' / 'llama'
 dest.mkdir(parents=True, exist_ok=True)
 if mac:
-    unpacked = root / '.cache' / f'llama-macos-{architecture}-b11429'
+    unpacked = root / '.cache' / f'llama-macos-{architecture}-b13000'
     with tarfile.open(archive) as tar:
         tar.extractall(unpacked, filter='data')
     servers = list(unpacked.rglob('llama-server'))
@@ -50,7 +50,7 @@ else:
 licenses = root / 'resources' / 'licenses'
 licenses.mkdir(exist_ok=True)
 for name, url in [
-    ('llama-cpp-LICENSE.txt', 'https://raw.githubusercontent.com/ggml-org/llama.cpp/b11429/LICENSE'),
+    ('llama-cpp-LICENSE.txt', 'https://raw.githubusercontent.com/ggml-org/llama.cpp/b13000/LICENSE'),
     ('HY-MT-LICENSE.txt', model["licenseUrl"]),
 ]:
     shutil.copy2(download(model['id'] + '-' + name if name == 'HY-MT-LICENSE.txt' else name, url), licenses / name)

@@ -45,7 +45,7 @@ try {
   const center = page.getByTestId('resource-center');
   await page.getByTestId('resource-multi-dictionaries').waitFor();
   assert.equal(await page.getByRole('tab').count(), 4);
-  assert.equal(await center.locator('.resource-item').count(), 5);
+  assert.equal(await center.locator('.resource-item').count(), 6);
   assert.equal(await center.locator('details[open]').count(), 0);
   await page.screenshot({ path: path.join(output, 'zh-initial.png') });
   if (process.platform === 'win32') {
@@ -69,8 +69,8 @@ try {
   await center.getByRole('checkbox', { name: '选择 混元 AI 翻译', exact: true }).check();
   await center.getByRole('button', { name: /下载所选/ }).click();
   await page.waitForFunction(() => window.bestdict.getDownloads().then(value => value.entries.find(entry => entry.id === 'multi-dictionaries').ready));
-  await page.getByTestId('resource-hy-mt2').getByRole('alert').waitFor();
-  const failed = page.getByTestId('resource-hy-mt2');
+  await page.getByTestId('resource-hy-mt3').getByRole('alert').waitFor();
+  const failed = page.getByTestId('resource-hy-mt3');
   await failed.locator('summary').click();
   await failed.getByRole('button', { name: '清理下载缓存', exact: true }).click();
   await failed.getByRole('alert').waitFor({ state: 'detached' });
@@ -103,7 +103,7 @@ try {
   await center.waitFor();
   await page.screenshot({ path: path.join(output, 'en-installed.png') });
   assert.deepEqual(errors, []);
-  console.log('Resource center UI passed: four tabs, one dictionary pack, shared download, batch queue, isolated failure, OCR pause/resume, system voices and navigation.');
+  console.log('Resource center UI passed: four tabs, two dictionary packs, shared download, batch queue, isolated failure, OCR pause/resume, system voices and navigation.');
 } finally {
   await closeElectronTest(desktop);
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve));

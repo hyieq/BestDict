@@ -26,10 +26,14 @@ function translationOptions(options = {}) {
 }
 function buildPrompt(text, target, options = {}) {
   const o = translationOptions(options);
-  return `请将〖原文〗翻译为${target}。忠实保留原文事实、数字和信息，不擅自增删，只输出最终译文，不要解释。\n` +
-    (o.stylePrompt ? `〖翻译风格〗\n${o.stylePrompt}\n` : '') +
+  // Follows the official Hy-MT3 templates: the default plain translation prompt
+  // and the style prompt. Polish instructions stay additive and never replace
+  // the source, so stale reference text can only appear when polishing.
+  const style = o.stylePrompt || (o.polishPrompt ? '' : defaultStyles[0].prompt);
+  return `请将以下文本翻译为${target}。\n` +
+    (style ? `注意翻译的风格要严格符合【${style}】\n` : '') +
     (o.polishPrompt ? `请结合原文和参考译文，按照以下润色要求重新生成${target}译文。润色要求优先于一般风格要求，但不得改变原意。\n〖润色要求〗\n${o.polishPrompt}\n` : '') +
-    (o.polishPrompt && o.previousText ? `〖参考译文〗\n${o.previousText}\n` : '') + `〖原文〗\n${text}`;
+    (o.polishPrompt && o.previousText ? `〖参考译文〗\n${o.previousText}\n` : '') + `\n${text}`;
 }
 function buildRewritePrompt(text, target, previous, options) {
   const o = translationOptions(options);

@@ -86,10 +86,10 @@ try {
   await result.screenshot({ path: path.join(output, 'ocr-result.png') });
   if (process.env.BESTDICT_REAL_CAPTURE === '1') {
     const hy = await desktop.evaluate(() => { const { resources } = globalThis.__bestdictNative.getServices(); return { library: resources.library, filename: resources.hySpec.filename }; });
-    const target = path.join(hy.library, 'hy-mt2');
+    const target = path.join(hy.library, 'hy-mt3');
     await mkdir(target, { recursive: true });
     for (const file of ['metadata.json', hy.filename]) {
-      const source = path.resolve('.cache/validation-library/hy-mt2', file);
+      const source = path.resolve('.cache/validation-library/hy-mt3', file);
       await link(source, path.join(target, file)).catch(() => copyFile(source, path.join(target, file)));
     }
     await main.evaluate(() => window.bestdict.setSettings({ translationEngine: 'hy' }));

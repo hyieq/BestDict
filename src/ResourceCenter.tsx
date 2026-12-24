@@ -54,7 +54,7 @@ export default function ResourceCenter({ t, translationEngine, onTranslationChan
     setSelected([]);
   }
   return <section className="resource-center" data-testid="resource-center">
-    {!!catalog?.entries.some(entry => ['argos', 'hy-mt2'].includes(entry.id) && entry.ready) && <label className="resource-activation sentence-preference"><input type="radio" name="sentence-engine" checked={translationEngine === 'none'} onChange={() => onTranslationChange('none')} />{t('不开启句子翻译')}</label>}
+    {!!catalog?.entries.some(entry => ['argos', 'hy-mt3'].includes(entry.id) && entry.ready) && <label className="resource-activation sentence-preference"><input type="radio" name="sentence-engine" checked={translationEngine === 'none'} onChange={() => onTranslationChange('none')} />{t('不开启句子翻译')}</label>}
     <div className="resource-toolbar">
       <span>{t('勾选可批量下载')}</span>
       {!!selected.length && <button className="small-download" disabled={!!busy} onClick={() => void enqueue(selected)}><Download size={13} />{t('下载所选')} ({selected.length} · {size((catalog?.entries || []).filter(entry => selected.includes(entry.id)).reduce((sum, entry) => sum + entry.bytes, 0))})</button>}
@@ -74,13 +74,14 @@ export default function ResourceCenter({ t, translationEngine, onTranslationChan
         <div className="resource-row">
           {!entry.ready && !unsupported && <input type="checkbox" aria-label={t('选择') + ' ' + t(entry.title)} disabled={locked}
             checked={selected.includes(entry.id)} onChange={e => setSelected(previous => e.target.checked ? [...previous, entry.id] : previous.filter(id => id !== entry.id))} />}
-          <div className="resource-info"><strong>{t(entry.title)}</strong><span>{t(status)}{!unsupported && ' · ' + size(entry.bytes)}{entry.id === 'multi-dictionaries' && entry.ready && ' · ' + entry.count + '/4'}</span></div>
+          <div className="resource-info"><strong>{t(entry.title)}</strong><span>{t(status)}{!unsupported && ' · ' + size(entry.bytes)}{entry.id === 'multi-dictionaries' && entry.ready && ' · ' + entry.count + '/' + (entry.total ?? 4)}</span></div>
           {(running || queued) ? <button className="secondary-button" disabled={!!busy} onClick={() => void perform(entry.id, () => api.pauseDownload(entry.id))}><Pause size={13} />{t('暂停')}</button> :
             !entry.ready && !unsupported ? <button className="small-download" disabled={!!busy} onClick={() => void enqueue([entry.id])}><Download size={13} />{t(paused ? '继续下载' : '下载')}</button> :
               entry.ready && <Check size={16} className="resource-ready" />}
         </div>
         {entry.id === 'multi-dictionaries' && <p className="resource-languages">{t('西班牙语、日语、韩语、法语 → 中文')}</p>}
-        {['argos', 'hy-mt2'].includes(entry.id) && entry.ready && <label className="resource-activation"><input type="radio" name="sentence-engine" checked={translationEngine === (entry.id === 'argos' ? 'argos' : 'hy')} onChange={() => onTranslationChange(entry.id === 'argos' ? 'argos' : 'hy')} />{t(translationEngine === (entry.id === 'argos' ? 'argos' : 'hy') ? '当前句子翻译方案' : '用作句子翻译')}</label>}
+        {entry.id === 'wiktionary-zh-zh' && <p className="resource-languages">{t('简体词头索引 · 中文释义、拼音与例句')}</p>}
+        {['argos', 'hy-mt3'].includes(entry.id) && entry.ready && <label className="resource-activation"><input type="radio" name="sentence-engine" checked={translationEngine === (entry.id === 'argos' ? 'argos' : 'hy')} onChange={() => onTranslationChange(entry.id === 'argos' ? 'argos' : 'hy')} />{t(translationEngine === (entry.id === 'argos' ? 'argos' : 'hy') ? '当前句子翻译方案' : '用作句子翻译')}</label>}
         {running && <div className="download-status" role="status"><span>{t(job.message || '正在下载…')}{percent !== null && job.phase === 'downloading' && ' · ' + percent.toFixed(0) + '%'}</span>{percent !== null && job.phase === 'downloading' && <progress value={percent} max={100} />}</div>}
         {job?.state === 'error' && <p className="error-banner" role="alert">{t(job.message || '下载失败，请重试。')}</p>}
         {!unsupported && <details className="resource-details"><summary>{t(entry.ready ? '管理与详情' : '下载选项与详情')}</summary>
@@ -104,8 +105,9 @@ export default function ResourceCenter({ t, translationEngine, onTranslationChan
             <button className="secondary-button" disabled={!!busy || catalog.jobs.some(item => item.state === 'running')} onClick={() => void perform(entry.id, () => api.clearDownloadCache(entry.id))}>{t('清理下载缓存')}</button>
           </div>
           <p>{entry.license}</p>
-          {entry.id === 'hy-mt2' && <><p>{t('CPU 本地运行，推荐至少 8 GB 内存。')}</p><p>Built with Tencent Hunyuan</p></>}
+          {entry.id === 'hy-mt3' && <><p>{t('CPU 本地运行，推荐至少 8 GB 内存。')}</p><p>Built with Tencent Hunyuan</p></>}
           {entry.id === 'multi-dictionaries' && <p>{t('四种语言共享一次下载，统一建立索引。')}</p>}
+          {entry.id === 'wiktionary-zh-zh' && <p>{t('复用中文版维基词典数据，按简体词头建立索引；繁体写法同样可以查到。')}</p>}
           {removing === entry.id && <div className="resource-confirm"><span>{t('移除已安装文件及下载缓存？')}</span><button onClick={() => { setRemoving(null); void perform(entry.id, async () => { await api.removeResource(entry.id); changed.current(); }); }}>{t('确认移除')}</button><button onClick={() => setRemoving(null)}>{t('取消')}</button></div>}
         </details>}
       </div>;

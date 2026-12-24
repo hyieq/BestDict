@@ -17,7 +17,7 @@ try {
     hy.translate = async (text, direction, hint, options) => {
       globalThis.__aiCalls.push({ text, direction, options });
       if (options.polishPrompt === 'fail') throw new Error('测试失败');
-      return { text: options.polishPrompt ? '请周五前发我报告，谢谢！' : '请在星期五之前将报告发给我。', direction: 'en-zh', engine: 'Hy-MT2', cached: false };
+      return { text: options.polishPrompt ? '请周五前发我报告，谢谢！' : '请在星期五之前将报告发给我。', direction: 'en-zh', engine: 'Hy-MT3', cached: false };
     };
   });
   await page.evaluate(() => window.bestdict.setSettings({ translationEngine: 'hy' }));

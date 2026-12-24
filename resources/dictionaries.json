@@ -16,6 +16,7 @@
     { "id": "wiktionary-es-zh", "languageCode": "es", "name": "西班牙语 → 中文", "languageName": "西班牙语", "example": "hola" },
     { "id": "wiktionary-ja-zh", "languageCode": "ja", "name": "日语 → 中文", "languageName": "日语", "example": "猫" },
     { "id": "wiktionary-ko-zh", "languageCode": "ko", "name": "韩语 → 中文", "languageName": "韩语", "example": "사랑" },
-    { "id": "wiktionary-fr-zh", "languageCode": "fr", "name": "法语 → 中文", "languageName": "法语", "example": "bonjour" }
+    { "id": "wiktionary-fr-zh", "languageCode": "fr", "name": "法语 → 中文", "languageName": "法语", "example": "bonjour" },
+    { "id": "wiktionary-zh-zh", "languageCode": "zh", "name": "汉语词典", "languageName": "汉语", "example": "天然", "pack": false }
   ]
 }

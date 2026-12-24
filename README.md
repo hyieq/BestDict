@@ -4,7 +4,7 @@
   <p><strong>专注本地AI查词翻译<br/>纯净、无广告、无订阅</strong></p>
   <p>A quiet, offline-first desktop dictionary & translator.</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.4.30-0067b8" alt="Version 0.4.30" />
+    <img src="https://img.shields.io/badge/version-0.4.31-0067b8" alt="Version 0.4.31" />
     <img src="https://img.shields.io/badge/platform-Windows_·_macOS-0078d4" alt="Windows and macOS" />
     <img src="https://img.shields.io/badge/Electron-React_·_TypeScript-47848f" alt="Electron, React and TypeScript" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/code_license-MIT-3d8558" alt="Code license: MIT" /></a>
@@ -21,9 +21,10 @@ BestDict 是一款 Windows x64 / macOS 离线词典与翻译软件。Windows 按
 
 - **离线查词**：内置约 77 万 ECDICT 英汉词条，支持联想、音标、词形变化与中文反查。
 - **随机推荐**：每次打开或唤起窗口，首页推荐两个英文词和一个中文短语，点击即可探索释义。
+- **智能路由**：输入后先查离线词典，确定性规则与本地混元模型（已启用时）共同判断这是词语还是句子，自动展示词条或译文，不再需要手动切换模式；右侧「翻译」按钮或 `Ctrl + Enter` 可随时强制翻译当前内容。
 - **句子翻译**：基础中英翻译与混元 AI 多语言翻译二选一，可同时下载，在主界面切换当前方案。混元译文流式输出，等待期间即可看到逐段生成的结果，结果区同时对照显示原文。
 - **风格与润色**：基本、专业、口语化、简短四种预设，可编辑提示词和新增风格；译文支持自定义润色与刷新。
-- **扩展词库**：按需安装西班牙语、日语、韩语、法语的中文释义词库，支持自动匹配已安装词库。
+- **扩展词库**：按需安装西班牙语、日语、韩语、法语的中文释义词库，以及汉语词典（中文查中文，含拼音、注音、英文对应与例句）；支持自动匹配已安装词库。
 - **桌面常驻**：全局快捷键、托盘、自启动、浅深色主题和中英文界面。
 - **迷你模式**：Windows 按 `Alt + Shift + D`、Mac 按 `⌘ + Shift + E` 唤起紧凑查词窗，支持发音、复制、固定置顶和展开完整释义；快捷键及失焦隐藏可在设置中调整。
 - **截图翻译（Windows）**：在 **设置 → 模型与词库** 下载约 31 MB OCR 模型后，按 `Alt + Shift + S` 框选屏幕文字，松开后离线识别。结果窗支持编辑原文、翻译、复制、发音与置顶；使用当前选中的句子翻译方案，未安装翻译模型仍可提取文字。`Esc` / 右键取消框选；截图仅在内存中处理，快捷键可在通用设置中修改。
@@ -65,20 +66,20 @@ Mac 安装包尚未经过 Apple Developer ID 签名和公证，首次打开可�
 | 引擎 | 下载大小 | 用途 |
 | --- | --- | --- |
 | Argos Translate | 约 145 MB | 基础中英双向翻译，支持自动翻译句子与 `Ctrl + Enter` |
-| Hy-MT2-1.8B Q4_K_M | 约 1.13 GB | AI 翻译、风格改写与润色，支持中文与英、西、日、韩、法互译 |
+| Hy-MT3-1.8B Q4_K_M | 约 1.35 GB | AI 翻译、风格改写与润色，支持中文与英、西、日、韩、法互译 |
 
-翻译按钮和 `Ctrl + Enter` 只翻译当前内容，修改后优先查词；清空输入会恢复自动模式。主动选择「句子翻译」时可连续编辑。
+输入词语时直接显示词条；输入句子时自动显示译文，两者都由混合路由自动决定：先查离线词典，形状规则明确时直接判定，仅对不确定的输入询问本地混元模型（模型未启用或冷启动时退回保守规则，未收录的中文短语会回退到翻译）。输入「天然」这类汉语词时，结果区以英文译文为主，下方附中文词典摘要，点击「展开详情」可查看完整中文释义、英文对应与例句，也可在词库中切换到汉语词典直接查看词条。
 
-输入框右侧统一提供「翻译」按钮，下方可切换基础翻译或混元 AI。自动模式识别到句子后，只调用当前方案；点击按钮或按 `Ctrl + Enter` 可立即翻译。混元的风格选择与译文共用一套界面；已有译文时，切换风格会重新生成。展开「润色译文」输入要求后可润色和刷新。下载另一套模型不会改变当前选择。Mac 使用 `⌘ + Enter` 立即翻译。
+翻译按钮和 `Ctrl + Enter` 只强制翻译当前内容，修改输入后重新按路由处理；清空输入不会残留上次的强制翻译。翻译按钮下方可切换基础翻译或混元 AI，混元的风格选择与译文共用一套界面；已有译文时，切换风格会重新生成。展开「润色译文」输入要求后可润色和刷新。下载另一套模型不会改变当前选择。Mac 使用 `⌘ + Enter` 立即翻译。
 
 快捷键输入框聚焦后进入录制，实时显示按下的组合，并暂停本软件的全局快捷键。`Esc` 撤销本次录制，`Tab` 切换输入框；点击「保存设置」应用新组合。原有自定义快捷键会保留；Mac 上旧版默认组合会迁移为 Mac 默认值。
 
-模型与词库页统一提供批量下载、暂停、续传、来源选择和本地导入。退出软件会保留未完成的下载，下次打开后手动继续；失败会重试并尝试可用的备用源。也可复制所选来源的链接，在浏览器中下载后导入。Argos 需同时导入中英两个 `.argosmodel` 文件；MT2 使用官方 Q4_K_M GGUF。升级自 MT1.5 时需重新获取 MT2 模型，旧文件不会自动删除。推荐至少 8 GB 内存，推理速度取决于硬件。
+模型与词库页统一提供批量下载、暂停、续传、来源选择和本地导入。退出软件会保留未完成的下载，下次打开后手动继续；失败会重试并尝试可用的备用源。也可复制所选来源的链接，在浏览器中下载后导入。Argos 需同时导入中英两个 `.argosmodel` 文件；Hy-MT3 使用官方 Q4_K_M GGUF。升级自旧版混元模型时需重新获取 Hy-MT3 模型，旧文件不会自动删除。推荐至少 8 GB 内存，推理速度取决于硬件。
 
 <a id="dictionaries"></a>
 ## 词库与本地数据
 
-在 **设置 → 模型与词库** 一次安装西班牙语、日语、韩语、法语四种扩展词库，或导入本地文件。来源为 [Kaikki / Wiktextract](https://kaikki.org/dictionary/rawdata.html) 的中文维基词典数据。四种语言共享约 224 MB 的源数据缓存；实际词条数随上游更新而变化。支持中文 Wiktextract JSONL / gzip 导入。
+在 **设置 → 模型与词库** 一次安装西班牙语、日语、韩语、法语四种扩展词库，或单独安装汉语词典，也可以导入本地文件。来源为 [Kaikki / Wiktextract](https://kaikki.org/dictionary/rawdata.html) 的中文维基词典数据。四种语言与汉语词典共享约 224 MB 的源数据缓存；实际词条数随上游更新而变化。汉语词典按简体词头建立索引，繁体写法通过别名同样可以查到，释义中的繁体字会转成简体。支持中文 Wiktextract JSONL / gzip 导入。
 
 原文和译文在本机处理，不上传或记录查询日志。设置与下载资源保存在 `%APPDATA%\BestDict\`；可选资源不进入安装包。模型可能误译，风格改写的效果也会随文本而变化。
 发音音频保存在该目录下的 `speech-cache`，文件名不包含查询文本；清理缓存会删除生成的音频，保留已下载的语音模型。
@@ -113,7 +114,7 @@ npm.cmd run dev
 
 `setup_assets.py` 准备内置词库与嵌入式 Python；
 `setup_hy_runtime.py` 只获取 CPU 推理程序和许可。**两个脚本均不下载翻译模型权重**。
-开发客户端也默认为「仅查词」，模型通过设置主动下载。
+开发客户端默认不开启翻译引擎，模型通过设置主动下载。
 下载缓存位于项目 `.cache`，失败可重试。
 `make_icons.py` 从 `resources/branding/app-icon-source.png` 编码透明 PNG、多尺寸 Windows ICO 与 macOS ICNS，保留原始图案与透明背景。
 
@@ -199,7 +200,7 @@ macOS 的实际声音设备体验仍需真机验收。
 | --- | --- | --- |
 | ECDICT | [skywind3000/ECDICT](https://github.com/skywind3000/ECDICT) | MIT |
 | 多语言词库 | [Wiktionary / Kaikki](https://kaikki.org/dictionary/) | Wiktionary CC-BY-SA / GFDL 数据许可 |
-| Hy-MT2 | [Tencent Hunyuan](https://huggingface.co/tencent/Hy-MT2-1.8B) | Apache-2.0 |
+| Hy-MT3 | [Tencent Hunyuan](https://huggingface.co/tencent/Hy-MT3-1.8B) | Apache-2.0 |
 | llama.cpp | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT |
 | Argos / OPUS-MT 模型 | [Argos Open Tech](https://github.com/argosopentech/argos-translate) | 所用原始 OPUS 模型为 CC BY 4.0 |
 | Electron、React、Lucide、CTranslate2 等 | 各上游项目 | 见第三方说明 |

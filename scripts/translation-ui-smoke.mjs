@@ -30,10 +30,11 @@ try {
     };
     hy.translate = async (text, direction, hint, options) => {
       const state = globalThis.__routing; state.ai.push({ text, direction, options });
-      const value = { text: '混元译文：请在周五之前把报告发给我。', direction: direction === 'auto' ? 'en-zh' : direction, engine: 'Hy-MT2', cached: false };
+      const value = { text: '混元译文：请在周五之前把报告发给我。', direction: direction === 'auto' ? 'en-zh' : direction, engine: 'Hy-MT3', cached: false };
       if (!state.hold) return value;
       return new Promise(resolve => { state.pending = () => resolve(value); });
     };
+    hy.classify = async () => { globalThis.__routing.classified = (globalThis.__routing.classified || 0) + 1; return null; };
     // Deliberately deliver a stale response even after cancellation to verify renderer isolation.
     hy.cancel = () => { const s = globalThis.__routing; if (s.pending) { s.cancelled++; s.stale = s.pending; s.pending = null; } };
   });
@@ -45,7 +46,7 @@ try {
   await input.fill(sentence);
   await page.getByTestId('translation-disabled').waitFor();
   await selector.selectOption('hy');
-  await page.getByTestId('resource-hy-mt2').waitFor();
+  await page.getByTestId('resource-hy-mt3').waitFor();
   assert.deepEqual(await calls(), { basic: 0, ai: 0 });
   await page.getByRole('button', { name: '关闭设置', exact: true }).click();
   assert.equal(await selector.inputValue(), 'none');
@@ -55,7 +56,7 @@ try {
   await page.getByTestId('translation-result').filter({ hasText: '基础译文' }).waitFor();
   assert.equal(await selector.inputValue(), 'argos');
   assert.equal((await calls()).ai, 0);
-  await page.evaluate(() => window.bestdict.downloadResource('hy-mt2'));
+  await page.evaluate(() => window.bestdict.downloadResource('hy-mt3'));
   assert.equal(await page.evaluate(() => window.bestdict.getSettings().then(s => s.translationEngine)), 'argos', 'Installing second engine does not switch.');
   await page.reload();
   await input.fill(sentence);
@@ -72,10 +73,10 @@ try {
   assert.deepEqual(captureEngines, { hy: true, argos: false });
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('tab', { name: '模型与词库', exact: true }).click();
-  await page.getByTestId('resource-hy-mt2').getByRole('radio').waitFor();
-  assert.equal(await page.getByTestId('resource-hy-mt2').getByRole('radio').isChecked(), true);
+  await page.getByTestId('resource-hy-mt3').getByRole('radio').waitFor();
+  assert.equal(await page.getByTestId('resource-hy-mt3').getByRole('radio').isChecked(), true);
   await page.getByTestId('resource-argos').getByRole('radio').check();
-  assert.equal(await page.getByTestId('resource-hy-mt2').getByRole('radio').isChecked(), false);
+  assert.equal(await page.getByTestId('resource-hy-mt3').getByRole('radio').isChecked(), false);
   await page.getByRole('button', { name: '保存设置', exact: true }).click();
   await page.getByTestId('translation-result').filter({ hasText: '基础译文' }).waitFor();
   assert.equal(await selector.inputValue(), 'argos');
@@ -132,11 +133,9 @@ try {
     [phrase.length, phrase.length, phrase], 'Automatic fallback must not select the query.');
   const afterFallback = await calls();
   assert.equal(afterFallback.ai, phraseCalls.ai + 1);
-  await page.getByRole('button', { name: '查词', exact: true }).click();
+  await input.fill('qzx');
   await page.getByText('暂未找到这个词条').waitFor();
-  await page.waitForTimeout(850);
-  assert.deepEqual(await calls(), afterFallback, 'Manual dictionary mode never auto-translates.');
-  await page.getByRole('button', { name: '自动', exact: true }).click();
+  assert.deepEqual(await calls(), { basic: afterFallback.basic, ai: afterFallback.ai }, 'Unknown short tokens stay offline.');
   await input.fill(sentence);
   await page.getByTestId('translation-result').filter({ hasText: '混元译文' }).waitFor();
   const nextText = 'apple';
@@ -176,12 +175,12 @@ try {
     const png = await desktop.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
     await writeFile(path.join(output, locale + '.png'), Buffer.from(png, 'base64'));
   }
-  await page.evaluate(() => window.bestdict.removeResource('hy-mt2'));
+  await page.evaluate(() => window.bestdict.removeResource('hy-mt3'));
   assert.equal(await page.evaluate(() => window.bestdict.getSettings().then(s => s.translationEngine)), 'none');
-  await page.evaluate(() => window.bestdict.downloadResource('hy-mt2'));
+  await page.evaluate(() => window.bestdict.downloadResource('hy-mt3'));
   assert.equal(await page.evaluate(() => window.bestdict.getSettings().then(s => s.translationEngine)), 'none', 'Explicit off survives reinstall.');
   assert.deepEqual(errors, []);
-  const result = { passed: true, simulatedInference: true, checks: ['single active provider and result', 'first install activation', 'second install retains choice', 'main/settings synchronization', 'persisted choice', 'screenshot follows choice', 'direction reset', 'stale response isolation on switch/edit/cancel', 'dismissal preserves active inference', 'unknown word remains dictionary', 'missing phrase auto-translates without selecting input', 'manual dictionary mode stays offline', 'explicit shortcut still selects input', 'inactive removal preserves choice', 'active removal disables', 'reinstall preserves explicit off', 'compact Chinese and scaled English layout'] };
+  const result = { passed: true, simulatedInference: true, checks: ['single active provider and result', 'first install activation', 'second install retains choice', 'main/settings synchronization', 'persisted choice', 'screenshot follows choice', 'direction reset', 'stale response isolation on switch/edit/cancel', 'dismissal preserves active inference', 'unknown word remains dictionary', 'missing phrase auto-translates without selecting input', 'unknown word remains offline', 'explicit shortcut still selects input', 'inactive removal preserves choice', 'active removal disables', 'reinstall preserves explicit off', 'compact Chinese and scaled English layout'] };
   await writeFile(path.join(output, 'report.json'), JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result));
 } finally { await desktop.close(); }

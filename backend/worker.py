@@ -57,11 +57,15 @@ def lookup(query, database=None):
         rows = db.execute('''SELECT * FROM entries WHERE normalized>=? AND normalized<?
             ORDER BY CASE WHEN normalized=? THEN 0 ELSE 1 END,LENGTH(word),word LIMIT 12''',
             (normalized, normalized + '\U0010ffff', normalized)).fetchall()
+        exact = bool(rows and normalize(rows[0]['word']) == normalized)
         if not rows:
             rows = db.execute('''SELECT DISTINCT e.* FROM aliases a JOIN entries e ON e.id=a.entry_id
                 WHERE a.normalized>=? AND a.normalized<? ORDER BY LENGTH(e.word) LIMIT 12''',
                 (normalized, normalized + '\U0010ffff')).fetchall()
-        return {'entries': [entry(r) for r in rows], 'exact': bool(rows and normalize(rows[0]['word']) == normalized), 'corrected': False}
+            exact = bool(rows)
+        # `literal` tells lookup_all that the headword (or a script variant of it)
+        # matched exactly, which outranks a reverse gloss hit in ECDICT.
+        return {'entries': [entry(r) for r in rows], 'exact': exact, 'literal': exact, 'corrected': False}
     chinese = bool(re.search(r'[\u3400-\u9fff]', q))
     if chinese:
         rows = db.execute('''SELECT e.*, MIN(CASE WHEN g.term=? THEN 0 ELSE 1 END) AS match_rank
@@ -95,7 +99,7 @@ def lookup_all(query, dictionaries, preferred):
         if not result['entries']:
             continue
         # A literal headword is stronger evidence than a reverse Chinese gloss.
-        literal = any(e['word'].casefold() == query.strip().casefold() for e in result['entries'])
+        literal = result.get('literal', any(e['word'].casefold() == query.strip().casefold() for e in result['entries']))
         score = (int(literal), int(result['exact']), int(not result['corrected']), int(spec['id'] == preferred))
         for e in result['entries']:
             e['dictionaryId'] = spec['id']
@@ -169,23 +173,25 @@ def translate(text, direction):
 def dispatch(request):
     method = request.get('method')
     if method == 'install' and args.kind == 'installer':
-        from resource_installer import install_dictionary, install_dictionary_pack, install_hy, install_argos, install_kokoro
+        from resource_installer import install_dictionary, install_dictionary_pack, install_han_dictionary, install_hy, install_argos, install_kokoro
         def emit(progress):
             print(json.dumps({'event': 'progress', 'data': progress}, ensure_ascii=False))
         library = Path(request['library'])
         if request['resourceId'] == 'multi-dictionaries':
             return install_dictionary_pack(args.assets, library, request.get('dictionaryIds'), emit, request.get('sourceFile'))
+        if request['resourceId'] == 'wiktionary-zh-zh':
+            return install_han_dictionary(args.assets, library, emit, request.get('sourceFile'))
         if request['resourceId'] == 'kokoro':
             return install_kokoro(args.assets, library, emit, request.get('sourceFile'))
         if request['resourceId'] == 'argos':
             return install_argos(args.assets, library, emit, request.get('sourceFile'))
-        if request['resourceId'] == 'hy-mt2':
+        if request['resourceId'] == 'hy-mt3':
             return install_hy(args.assets, library, emit, request.get('sourceFile'))
         return install_dictionary(args.assets, library, request['resourceId'], emit, request.get('sourceFile'))
     if method == 'status':
         if args.kind == 'dictionary':
-            row = dictionary(request.get('database')).execute("SELECT value FROM metadata WHERE key='count'").fetchone()
-            return {'count': int(row[0]), 'source': 'ECDICT'}
+            rows = dict(dictionary(request.get('database')).execute("SELECT key,value FROM metadata WHERE key IN ('count','source')").fetchall())
+            return {'count': int(rows.get('count') or 0), 'source': rows.get('source') or 'ECDICT'}
         return {'ready': all((args.assets / 'models' / pair / 'model' / 'model.bin').exists() for pair in ('en_zh', 'zh_en'))}
     if method == 'lookup' and args.kind == 'dictionary':
         return lookup(str(request.get('text', '')), request.get('database'))

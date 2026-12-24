@@ -27,7 +27,6 @@ try {
   await page.getByRole('tab', { name: '模型与词库', exact: true }).click();
   await page.getByTestId('resource-argos').getByRole('radio').check();
   await page.getByRole('button', { name: '保存设置', exact: true }).click();
-  await page.getByRole('button', { name: '句子翻译', exact: true }).click();
   await input.fill('Please send me the report before Friday.');
   await page.getByTestId('translation-result').waitFor({ timeout: 60000 });
   assert.match(await page.getByTestId('translation-result').innerText(), /报告/);
@@ -37,7 +36,6 @@ try {
   await desktop.evaluate(({ clipboard }, previous) => clipboard.writeText(previous), clipboardBefore);
   await input.fill('今天天气很好，我们一起去公园散步吧。');
   await page.waitForFunction(() => document.querySelector('[data-testid="translation-result"]')?.textContent?.toLowerCase().includes('park'), { timeout: 60000 });
-  await page.getByRole('button', { name: '查词', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('tab', { name: '模型与词库', exact: true }).click();
   await page.screenshot({ path: path.join(captures, 'dictionaries.png') });
@@ -57,7 +55,6 @@ try {
   await page.getByRole('tab', { name: '模型与词库', exact: true }).click();
   await page.screenshot({ path: path.join(captures, 'engines.png') });
   await page.getByRole('button', { name: '保存设置', exact: true }).click();
-  await page.getByRole('button', { name: '句子翻译', exact: true }).click();
   await input.fill('Bonjour, comment allez-vous ?');
   await menuChoice(page, '句子翻译方案').selectOption('hy');
   await page.getByTestId('translation-result').waitFor({ timeout: 180000 });
@@ -70,7 +67,6 @@ try {
   await page.getByRole('tab', { name: '模型与词库', exact: true }).click();
   await page.getByRole('button', { name: '保存设置', exact: true }).click();
   await menuChoice(page, '选择当前词库').selectOption('ecdict');
-  await page.getByRole('button', { name: '查词', exact: true }).click();
   await input.fill('serendipity');
   await page.getByTestId('entry-word').filter({ hasText: 'serendipity' }).waitFor();
   await page.waitForTimeout(250);
@@ -81,7 +77,7 @@ try {
   await page.getByRole('tab', { name: '模型与词库', exact: true }).click();
   await page.getByRole('radio', { name: '不开启句子翻译', exact: true }).check();
   await page.getByRole('button', { name: '保存设置', exact: true }).click();
-  await page.getByRole('button', { name: '句子翻译', exact: true }).click();
+  await input.fill('Please send me the report before Friday.');
   await page.getByTestId('translation-disabled').waitFor();
   await assert.rejects(page.evaluate(() => window.bestdict.translate('Hello.', 'en-zh', 999)), /尚未开启/);
   assert.equal(await page.evaluate(() => window.bestdict.getResources().then(r => r.argos.ready && r.hy.ready)), true);
